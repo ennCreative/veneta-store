@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marmelada Admin</title>
+<title>Veneta Store Admin</title>
 <script>try{var t=localStorage.getItem('vs_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}</script>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
@@ -219,7 +219,7 @@ tbody tr:hover{background:var(--soft)}
 <!-- ============ SETUP (koneksi Supabase) ============ -->
 <section id="setupView" class="center hidden">
   <div class="card pad auth">
-    <div class="brand"><span class="logo"></span><span class="app-name">Marmelada</span></div>
+    <div class="brand"><span class="logo"></span><span class="app-name">Veneta Store</span></div>
     <h3 style="margin:0 0 6px">Hubungkan database</h3>
     <p class="muted" style="margin:0 0 14px">Tempel URL Web App dari Google Apps Script (Terapkan → Deployment baru → Aplikasi web).</p>
     <div class="grid">
@@ -234,7 +234,7 @@ tbody tr:hover{background:var(--soft)}
 <!-- ============ LOGIN ============ -->
 <section id="authView" class="center hidden">
   <div class="card pad auth"><button class="mode-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span class="mode-lbl">Mode gelap</span></button>
-    <div class="brand"><span class="logo"></span><span class="app-name">Marmelada</span></div>
+    <div class="brand"><span class="logo"></span><span class="app-name">Veneta Store</span></div>
     <form id="authForm" class="grid">
       <div><label>Password akses</label><input type="password" id="authPass" required minlength="6" autocomplete="current-password"></div>
       <label style="display:inline-flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="authRemember" style="width:auto" checked> Ingat di perangkat ini</label>
@@ -249,7 +249,7 @@ tbody tr:hover{background:var(--soft)}
 <!-- ============ APP ============ -->
 <div id="appView" class="app hidden">
   <aside class="side">
-    <div class="brand"><span class="logo"></span><span class="app-name">Marmelada</span></div>
+    <div class="brand"><span class="logo"></span><span class="app-name">Veneta Store</span></div>
     <button class="nav-btn" data-page="dashboard"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>Dashboard</button>
     <button class="nav-btn" data-page="orders"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span>Pesanan<span class="badge hidden" id="navBadge"></span></button>
     <button class="nav-btn" data-page="products"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg></span>Produk</button>
@@ -270,7 +270,7 @@ tbody tr:hover{background:var(--soft)}
    KONFIGURASI — isi agar tidak perlu input manual di layar "Hubungkan database"
    ===================================================================== */
 const API_URL  = 'https://script.google.com/macros/s/AKfycbxu2eUZgGZxO5QpeUhP7jNtw1-bh8pGe9ZasdwVyDCZb94G0ziebUKAK3o_gmW1uyAovg/exec';   // URL Web App Apps Script, contoh: 'https://script.google.com/macros/s/AKfy.../exec'
-const APP_NAME = 'Marmelada';
+const APP_NAME = 'Veneta Store';
 
 /* ===================================================================== */
 const STATUSES = [
@@ -1210,7 +1210,7 @@ function buildTemplateXlsx(){
 <cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
 <sheetData>${head}${body}</sheetData>
 <dataValidations count="3"><dataValidation type="list" allowBlank="1" sqref="I2:I1000"><formula1>"tersedia,terbatas,habis"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="M2:N1000"><formula1>"ya,tidak"</formula1></dataValidation><dataValidation type="decimal" operator="greaterThanOrEqual" allowBlank="1" showErrorMessage="1" error="Isi angka saja, tanpa Rp atau titik." sqref="E2:G1000"><formula1>0</formula1></dataValidation></dataValidations></worksheet>`;
-  const tips = ['Cara mengisi template produk Marmelada','',
+  const tips = ['Cara mengisi template produk Veneta Store','',
     '1. Isi satu baris per produk di sheet "Produk". Kolom oranye wajib: Nama Produk dan Harga Jual (untuk produk baru).',
     '2. Netto = isi bersih produk untuk pembeli (mis. 240 g, 250 ml). Berat Kirim = berat paket dalam gram untuk ongkir.',
     '3. Etalase = kelompok produk di toko (mis. Kopi, Bath Salt). Tulis nama yang sama persis untuk produk dalam satu etalase.',
@@ -1238,7 +1238,7 @@ function buildTemplateXlsx(){
 }
 function downloadTemplateXlsx(){
   const a=document.createElement('a'); a.href=URL.createObjectURL(buildTemplateXlsx());
-  a.download = S.products.length ? 'produk-marmelada-'+today()+'.xlsx' : 'template-produk-marmelada.xlsx';
+  a.download = S.products.length ? 'produk-veneta-store-'+today()+'.xlsx' : 'template-produk-veneta-store.xlsx';
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
@@ -1306,7 +1306,7 @@ function downloadTemplateCSV(){
   const ex = ['CONTOH-01','Contoh Produk (hapus baris ini)','Etalase A','Nama Supplier','25000','45000','250','240 g','tersedia','Deskripsi singkat untuk pembeli','','','ya','ya',''];
   const csv = [head, ex].map(r => r.map(v => /[",;\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v).join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8'}));
-  a.download = 'template-produk-marmelada.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  a.download = 'template-produk-veneta-store.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
 }
 
 /* --- foto massal: nama file = SKU atau nama produk --- */
@@ -1655,7 +1655,7 @@ function renderSettings(){
     </ol>
   </div>`;
   $('#st_save').onclick = async () => {
-    const rec = { store_name:$('#st_name').value.trim()||'Marmelada', store_phone:$('#st_phone').value.trim()||null,
+    const rec = { store_name:$('#st_name').value.trim()||'Veneta Store', store_phone:$('#st_phone').value.trim()||null,
       payment_info:$('#st_pay').value.trim()||null, default_markup:num($('#st_mk').value) };
     busy(true);
     try {
