@@ -480,8 +480,8 @@ function drawGrid(){
     const rest = list.filter(p=>!p.category); if (rest.length) groups.push(['Lainnya', rest]);
     $('#pgrid').innerHTML = groups.map(([c, ps]) => `
       <section class="etalase">
-        <div class="et-head"><h3>${esc(c)}<span class="cnt">${ps.length} item</span></h3>${c!=='Lainnya'&&ps.length>4?`<button class="btn sm" data-et="${esc(c)}">Lihat semua</button>`:''}</div>
-        <div class="grid">${ps.slice(0, 8).map(card).join('')}</div>
+        <div class="et-head"><h3>${esc(c)}<span class="cnt">${ps.length} item</span></h3></div>
+        <div class="grid">${ps.map(card).join('')}</div>
       </section>`).join('');
     document.querySelectorAll('[data-et]').forEach(b => b.onclick = () => {
       ui.cat = b.dataset.et; document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on', x.dataset.c===ui.cat)); drawGrid();
