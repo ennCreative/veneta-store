@@ -233,6 +233,22 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .qris img{width:100%;border-radius:10px}
 .howto{margin:10px 0 0;padding-left:22px;color:var(--text);font-size:15px}
 .howto li{margin:4px 0}
+.proof{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+.proof h4{margin:0 0 2px;font-size:16px}
+.proof .sub{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.45}
+.amt{position:relative}
+.amt span{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600;pointer-events:none}
+.field .amt input{padding-left:44px;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
+.dropz{display:flex;align-items:center;gap:14px;border:1.5px dashed var(--line);border-radius:16px;padding:14px;cursor:pointer;background:var(--white);transition:border-color .15s}
+.dropz:hover,.dropz:focus-within{border-color:var(--ink)}
+.dropz .ic{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--leaf);color:var(--ink);font-size:20px}
+.dropz [hidden]{display:none!important}
+.dropz img{flex:none;width:56px;height:56px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.dropz .t{font-size:14px;line-height:1.4}
+.dropz .t b{display:block;font-size:15px}
+.dropz .t small{color:var(--muted)}
+.checking{display:flex;gap:12px;align-items:center;background:var(--leaf);border-radius:14px;padding:14px;margin-top:12px;font-size:14px}
+.tries{color:var(--muted);font-size:13px;text-align:center;margin-top:8px}
 .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:15px}
 .kv div:nth-child(odd){color:var(--muted)}
 .mono{font-variant-numeric:tabular-nums;letter-spacing:.01em}
@@ -639,7 +655,63 @@ async function submitCheckout(){
 /* =====================================================================
    LINK TAGIHAN (?inv=TOKEN)
    ===================================================================== */
-let invTimer = null, freshInv = null;
+let invTimer = null, freshInv = null, proofBusy = false;
+
+/* ---------- upload bukti bayar + cek otomatis ---------- */
+function proofForm(d){
+  return `<div class="proof" id="proofBox">
+    <h4>Konfirmasi pembayaran</h4>
+    <p class="sub">Unggah screenshot bukti transaksi. Sistem mencocokkan nominal di bukti dengan nominal yang Anda isi secara otomatis.</p>
+    <div class="field"><label for="payAmt">Nominal yang Anda bayar</label>
+      <div class="amt"><span>Rp</span><input id="payAmt" inputmode="numeric" autocomplete="off" placeholder="${Math.round(d.total).toLocaleString('id-ID')}"></div></div>
+    <div class="field"><label>Bukti transaksi</label>
+      <label class="dropz" id="pfDrop">
+        <input type="file" id="pfFile" accept="image/png,image/jpeg,image/webp" class="sr-only" style="position:absolute;opacity:0;width:1px;height:1px">
+        <span class="ic" id="pfIc" aria-hidden="true">⬆</span><img id="pfPrev" alt="" hidden>
+        <span class="t"><b id="pfName">Pilih screenshot bukti transfer</b><small>JPG atau PNG, nominal &amp; tanggal terlihat jelas</small></span>
+      </label></div>
+    <div class="err" id="pfErr"></div>
+    <button class="btn primary block" id="pfBtn">Kirim bukti &amp; cek pembayaran</button>
+    <div class="tries">Sisa percobaan: ${d.attempts_left}</div>
+  </div>`;
+}
+const digits = v => Number(String(v||'').replace(/\D/g,'')) || 0;
+async function shrinkImage(file){
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width*k); c.height = Math.round(bmp.height*k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.9);
+  return { mime:'image/jpeg', data:url.split(',')[1], url };
+}
+function bindProofForm(d, token){
+  let img = null;
+  const amt = $('#payAmt'), err = $('#pfErr');
+  amt.oninput = () => { const n = digits(amt.value); amt.value = n ? n.toLocaleString('id-ID') : ''; err.textContent = ''; };
+  $('#pfFile').onchange = async e => {
+    const f = e.target.files[0]; err.textContent = ''; img = null;
+    if (!f) return;
+    if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) { err.textContent = 'Bukti harus berupa gambar JPG atau PNG.'; return; }
+    try { img = await shrinkImage(f); }
+    catch { err.textContent = 'Gambar tidak bisa dibaca. Coba screenshot ulang.'; return; }
+    $('#pfPrev').src = img.url; $('#pfPrev').hidden = false; $('#pfIc').hidden = true; $('#pfName').textContent = f.name;
+  };
+  $('#pfBtn').onclick = async () => {
+    const n = digits(amt.value);
+    if (!n) { err.textContent = 'Isi nominal yang Anda bayar.'; amt.focus(); return; }
+    if (n !== Math.round(d.total)) { err.textContent = `Nominal ${rp(n)} tidak sesuai total tagihan ${rp(d.total)}. Pembayaran tidak bisa dikonfirmasi.`; amt.focus(); return; }
+    if (!img) { err.textContent = 'Pilih screenshot bukti transaksi dulu.'; return; }
+    const b = $('#pfBtn'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Mengecek bukti pembayaran…'; err.textContent = '';
+    proofBusy = true;
+    try {
+      const r = await api('pub_pay_proof', { token, amount:n, mime:img.mime, data:img.data });
+      const res = r.check && r.check.result;
+      toast(res === 'lunas' ? 'Pembayaran terverifikasi ✓' : res === 'gagal' ? 'Pembayaran gagal: nominal tidak sesuai bukti' : 'Bukti diterima, menunggu cek admin');
+    } catch(e){ toast(e.message); }
+    proofBusy = false;
+    renderInvoice(token, true);
+  };
+}
 async function renderInvoice(token, silent){
   const v = $('#view');
   clearTimeout(invTimer);
@@ -667,7 +739,7 @@ async function renderInvoice(token, silent){
     <div class="banner info">Admin sedang menghitung ongkos kirim. Halaman ini akan menampilkan QRIS setelah ongkir dikonfirmasi.</div>
     ${st.phone?`<a class="btn wa block" style="margin-top:12px" target="_blank" rel="noopener" href="${waLink(st.phone, `Halo ${st.name}, saya sudah order ${d.order_no}. Mohon info ongkirnya ya.`)}">Tanya ongkir via WhatsApp</a>`:''}`;
   else if (pay === 'menunggu') payBlock = `
-    <div class="banner wait">Terima kasih! Pembayaran Anda sedang dicek admin. Status akan berubah otomatis di halaman ini.</div>
+    <div class="banner wait">${d.pay_msg?esc(d.pay_msg):'Terima kasih! Pembayaran Anda sedang dicek admin.'} Status akan berubah otomatis di halaman ini.</div>
     ${st.phone?`<a class="btn wa block" style="margin-top:12px" target="_blank" rel="noopener" href="${waLink(st.phone, waMsg + '\n' + link)}">Kirim bukti bayar via WhatsApp</a>`:''}`;
   else payBlock = `
     <div style="text-align:center">
@@ -680,12 +752,16 @@ async function renderInvoice(token, silent){
         <li>Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, dll).</li>
         <li>Pindai QRIS di atas (atau simpan gambarnya lalu unggah dari galeri).</li>
         <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
-        <li>Tekan tombol <b>"Saya sudah bayar"</b> di bawah.</li>
+        <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
       </ol>`
       : `<div class="note">QRIS belum tersedia. Silakan hubungi admin untuk cara pembayaran.</div>`}
     ${d.payment_info?`<div class="note" style="white-space:pre-wrap"><b>Pembayaran lain:</b>\n${esc(d.payment_info)}</div>`:''}
-    <div class="field" style="margin-top:14px"><label>Nama pengirim / akun pembayaran (opsional)</label><input id="payNote" placeholder="mis. DANA a.n. Budi"></div>
-    <button class="btn primary block" id="paidBtn">Saya sudah bayar</button>`;
+    ${proofForm(d)}`;
+  if (pay === 'gagal' && d.status !== 'batal' && ready) payBlock = `
+    <div class="banner bad" role="alert"><div>Pembayaran gagal diverifikasi.<div style="font-weight:500;margin-top:4px">${esc(d.pay_msg||'Nominal pada bukti tidak sesuai.')}</div></div></div>
+    ${d.attempts_left > 0 ? `<div style="margin-top:6px">${payBlock}</div>` :
+      `<p class="muted" style="margin:12px 0 0">Batas upload bukti sudah habis. Hubungi admin untuk konfirmasi manual.</p>
+       ${st.phone?`<a class="btn wa block" style="margin-top:12px" target="_blank" rel="noopener" href="${waLink(st.phone, waMsg + '\n' + link)}">Hubungi admin via WhatsApp</a>`:''}`}`;
 
   v.innerHTML = `<div class="inv">
     <div style="margin-bottom:12px"><a href="${location.pathname}" id="backShop" class="btn sm">Kembali belanja</a></div>
@@ -732,15 +808,10 @@ async function renderInvoice(token, silent){
   if ($('#shLink')) $('#shLink').onclick = () => navigator.share({ title:`Pesanan ${d.order_no}`, text:`Status pesanan ${d.order_no} di ${st.name}`, url:link }).catch(()=>{});
   if ($('#cpTotal')) $('#cpTotal').onclick = () => copyText(Math.round(d.total), 'Nominal disalin');
   if ($('#cpResi')) $('#cpResi').onclick = () => copyText(d.tracking_no, 'No. resi disalin');
-  if ($('#paidBtn')) $('#paidBtn').onclick = async () => {
-    if (!confirm(`Konfirmasi: Anda sudah membayar ${rp(d.total)}?`)) return;
-    const b = $('#paidBtn'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Mengirim…';
-    try { await api('pub_confirm', { token, note: $('#payNote').value }); toast('Terima kasih! Admin akan mengecek pembayaran Anda.'); renderInvoice(token, true); }
-    catch(e){ toast(e.message); b.disabled = false; b.textContent = 'Saya sudah bayar'; }
-  };
+  if ($('#pfBtn')) bindProofForm(d, token);
   // pantau perubahan status otomatis
   if (d.status !== 'batal' && d.status !== 'selesai')
-    invTimer = setTimeout(() => { if (new URLSearchParams(location.search).get('inv') === token && !document.hidden) renderInvoice(token, true); else invTimer = setTimeout(()=>renderInvoice(token,true), 30000); }, 30000);
+    invTimer = setTimeout(() => { if (new URLSearchParams(location.search).get('inv') === token && !document.hidden && !proofBusy && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#proofBox')) && !($('#pfFile') && $('#pfFile').files.length)) renderInvoice(token, true); else invTimer = setTimeout(()=>renderInvoice(token,true), 30000); }, 30000);
 }
 
 /* =====================================================================

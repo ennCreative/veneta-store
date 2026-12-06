@@ -147,6 +147,8 @@ tbody tr:hover{background:var(--soft)}
 .pay-belum{background:var(--soft-2);color:var(--muted-ink)}
 .pay-menunggu{background:var(--warn-2);color:var(--warn)}
 .pay-lunas{background:var(--good-2);color:var(--good)}
+.pay-gagal{background:var(--bad-2,#FDECEA);color:var(--bad,#B42318)}
+.proof-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px;font-size:14px}
 .badge{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 6px;border-radius:99px;background:var(--orange);color:#fff;font-size:11px;font-weight:700;margin-left:auto}
 .alert{border:1px solid var(--line);background:var(--warn-2);color:var(--warn);border-radius:14px;padding:10px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .thumb-up{display:flex;gap:12px;align-items:center}
@@ -303,7 +305,7 @@ const today = () => { const d = new Date(); d.setMinutes(d.getMinutes()-d.getTim
 const fmtDate = d => d ? new Date(d+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}) : '';
 const statusLabel = k => (STATUSES.find(s=>s.k===k)||{t:k}).t;
 const pill = k => `<span class="pill st-${esc(k)}">${esc(statusLabel(k))}</span>`;
-const PAY = {belum:'Belum bayar', menunggu:'Cek pembayaran', lunas:'Lunas'};
+const PAY = {belum:'Belum bayar', menunggu:'Cek pembayaran', gagal:'Bayar gagal', lunas:'Lunas'};
 const payStatus = o => o.payment_status || (['dibayar','diproses','dikirim','selesai'].includes(o.status) ? 'lunas' : 'belum');
 const payPill = o => { const k = payStatus(o); return `<span class="pill pay-${k}">${PAY[k]||k}</span>`; };
 function storeUrl(){
@@ -896,6 +898,7 @@ function openOrderActions(id){
           </div>
         </div>
         ${payStatus(o)==='menunggu'?`<div class="alert" style="margin:0 0 8px;display:block">Pelanggan mengaku sudah bayar${o.paid_at?' pada '+new Date(o.paid_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):''}${o.payment_note?` — catatan: "${esc(o.payment_note)}"`:''}. Cek mutasi QRIS sebesar <b>${rp(orderTotal(o))}</b>.</div>`:''}
+        ${o.proof_url?`<div class="proof-row"><span>${payPill(o)}</span><span class="muted">${esc(o.payment_note||'')}${o.paid_amount?` · input ${rp(o.paid_amount)}`:''}${o.pay_attempts?` · percobaan ke-${esc(o.pay_attempts)}`:''}</span><a class="btn sm" href="${esc(o.proof_url)}" target="_blank" rel="noopener">Lihat bukti transfer</a></div>`:''}
         ${o.invoice_ready===false?`<div class="small muted" style="margin-bottom:8px">Pesanan ini menunggu ongkir. Edit pesanan untuk mengisi ongkir, lalu klik "Tagihan siap" agar QRIS tampil.</div>`:''}
         ${payLink(o)?`<div class="link-box"><input readonly value="${esc(payLink(o))}" id="pLink"><button class="btn sm" id="pCopy">Salin</button><a class="btn sm" href="${esc(payLink(o))}" target="_blank" rel="noopener">Buka</a></div>`
           :`<div class="small muted">Isi <b>URL toko</b> di menu Toko Online supaya link tagihan bisa dibuat.</div>`}
