@@ -1129,8 +1129,8 @@ function rowsToProducts(table){
   if (hi < 0) throw new Error('Kolom "Nama Produk" tidak ditemukan. Gunakan template dari tombol "Unduh template".');
   const head = table[hi].map(normKey), map = {};
   BULK_COLS.forEach(([key, aliases]) => { const i = head.findIndex(h => aliases.includes(h)); if (i >= 0) map[key] = i; });
-  const bySku = {}, byName = {};
-  S.products.forEach(p => { if (p.sku) bySku[p.sku.toLowerCase()] = p; byName[p.name.toLowerCase()] = p; });
+  const bySku = {}, byName = {}, byNameNoSku = {};
+  S.products.forEach(p => { const n = p.name.toLowerCase(); if (p.sku) bySku[p.sku.toLowerCase()] = p; else byNameNoSku[n] = p; byName[n] = p; });
   const seen = new Set();
   return table.slice(hi+1).map((r, i) => {
     const g = k => map[k] === undefined ? '' : r[map[k]];
@@ -1138,14 +1138,14 @@ function rowsToProducts(table){
       _line: hi + i + 2,
       sku: String(g('sku')).trim(), name: String(g('name')).trim(), category: String(g('category')).trim(),
       supplier: String(g('supplier')).trim(), cost_price: parseIDR(g('cost_price')), sell_price: parseIDR(g('sell_price')),
-      weight_g: parseIDR(g('weight_g')), netto: String(g('netto')).trim(), stock_status: String(g('stock_status')).trim().toLowerCase(),
+      weight_g: parseIDR(g('weight_g')), netto: (v => /^\d+([.,]\d+)?$/.test(v) ? v + ' g' : v)(String(g('netto')).trim()), stock_status: String(g('stock_status')).trim().toLowerCase(),
       description: String(g('description')).trim(), image_url: String(g('image_url')).trim(), supplier_link: String(g('supplier_link')).trim(),
       active: yesNo(g('active')), show_in_store: yesNo(g('show_in_store')), notes: String(g('notes')).trim(),
     };
     const err = [];
     if (/^contoh/i.test(row.name)) row._skip = true;
     if (!row.name) err.push('Nama kosong');
-    const ex = (row.sku && bySku[row.sku.toLowerCase()]) || byName[row.name.toLowerCase()];
+    const ex = row.sku ? (bySku[row.sku.toLowerCase()] || byNameNoSku[row.name.toLowerCase()]) : byName[row.name.toLowerCase()];
     if (row.sell_price === null && !ex) err.push('Harga jual kosong');
     if (Number.isNaN(row.sell_price)) err.push('Harga jual bukan angka');
     if (Number.isNaN(row.cost_price)) err.push('Harga modal bukan angka');
