@@ -194,6 +194,10 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .citem .rm{border:0;background:none;color:var(--muted);font-size:13px;cursor:pointer;padding:0;margin-top:4px;text-decoration:underline}
 .citem .qty button{width:34px;height:34px}
 .sum .ln{display:flex;justify-content:space-between;padding:4px 0;font-size:15px}
+.sum .ln .pr{text-align:right;white-space:nowrap}
+.was{color:var(--muted);text-decoration:line-through;font-weight:400;font-size:.92em;margin-right:6px}
+.sum .ln.disc{color:var(--good,#00796B);font-weight:600}
+.disc-tag{display:inline-block;background:var(--orange,#FE6F20);color:#fff;font-size:12px;font-weight:700;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:1px}
 .sum .tot{font-family:var(--sans);font-weight:600;font-size:19px;letter-spacing:0;border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
 .note{font-size:14px;color:var(--muted);background:var(--white);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:12px 0}
 
@@ -228,6 +232,7 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .banner.bad{background:var(--bad-2);color:var(--bad)}
 .banner.info{background:var(--leaf);color:var(--ink)}
 .pay-label{color:var(--muted);font-weight:600;font-size:14px}
+.was-total{text-align:center;color:var(--muted);font-size:17px;font-weight:600;margin:0 0 2px}
 .total-big{font-family:var(--sans);font-size:40px;font-weight:800;letter-spacing:-.03em;display:flex;align-items:center;gap:12px;flex-wrap:wrap;line-height:1.05;font-variant-numeric:tabular-nums}
 .qris{background:#fff;border:1px solid var(--line);border-radius:22px;padding:16px;max-width:340px;margin:18px auto;box-shadow:var(--shadow)}
 .qris img{width:100%;border-radius:10px}
@@ -744,6 +749,7 @@ async function renderInvoice(token, silent){
   else payBlock = `
     <div style="text-align:center">
       <div class="pay-label">Total yang harus dibayar</div>
+      ${d.discount_pct?`<div class="was-total"><s>${rp(d.subtotal_before + (Number(d.shipping_fee)||0))}</s><span class="disc-tag">Hemat ${String(d.discount_pct).replace('.',',')}%</span></div>`:''}
       <div class="total-big" style="justify-content:center">${rp(d.total)} <button class="btn sm" id="cpTotal">Salin</button></div>
     </div>
     ${d.qris_url ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
@@ -790,7 +796,9 @@ async function renderInvoice(token, silent){
     <div class="card"><div class="in">
       <b>Rincian pesanan</b>
       <div class="sum" style="margin-top:8px">
-        ${d.items.map(i=>`<div class="ln"><span>${esc(i.name)} × ${i.qty}</span><span>${rp(i.qty*i.price)}</span></div>`).join('')}
+        ${d.items.map(i=>`<div class="ln"><span>${esc(i.name)} × ${i.qty}</span><span class="pr">${d.discount_pct?`<s class="was">${rp(i.qty*i.price)}</s>${rp(Math.round(i.qty*i.price*(1-d.discount_pct/100)))}`:rp(i.qty*i.price)}</span></div>`).join('')}
+        ${d.discount_pct?`<div class="ln" style="color:var(--muted)"><span>Subtotal</span><span class="pr"><s class="was">${rp(d.subtotal_before)}</s><b style="color:var(--ink)">${rp(d.subtotal)}</b></span></div>
+        <div class="ln disc"><span>Diskon<span class="disc-tag">${String(d.discount_pct).replace('.',',')}%</span></span><span>−${rp(d.discount_amount)}</span></div>`:''}
         <div class="ln" style="color:var(--muted)"><span>Ongkir${d.courier?' ('+esc(d.courier)+')':''}</span><span>${ready ? (d.shipping_fee?rp(d.shipping_fee):'Gratis') : 'menunggu admin'}</span></div>
         <div class="ln tot"><span>Total</span><span>${rp(d.total)}</span></div>
       </div>

@@ -172,6 +172,10 @@ tbody tr:hover{background:var(--soft)}
 .items-tbl input,.items-tbl select{padding:6px 8px}
 .summary{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .summary .ln{display:flex;justify-content:space-between;padding:2px 0}
+.was{color:var(--muted);text-decoration:line-through;font-weight:400}
+.summary .ln.disc{color:var(--good)}
+.disc-pill{background:var(--good-2);color:var(--good)}
+.pct-in{position:relative}.pct-in input{padding-right:30px}.pct-in span{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600;pointer-events:none}
 .summary .tot{border-top:1px dashed var(--line);margin-top:6px;padding-top:6px;font-weight:700}
 .msg-box{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;max-height:320px;overflow:auto}
 
@@ -286,7 +290,7 @@ const STATUSES = [
   {k:'retur',    t:'Retur'},
 ];
 const NEXT_STATUS = {baru:'dibayar', dibayar:'diproses', diproses:'dikirim', dikirim:'selesai'};
-const CHANNELS = ['WhatsApp','Instagram','TikTok Shop','Shopee','Tokopedia','Facebook','Website','Lainnya'];
+const CHANNELS = ['WhatsApp','Instagram','TikTok Shop','Shopee','Tokopedia','Facebook','Website','Offline','Lainnya'];
 const COURIERS = ['JNE','J&T','SiCepat','AnterAja','Ninja Xpress','ID Express','POS Indonesia','SPX','Lion Parcel','Gosend/Grab','Lainnya'];
 const PLATFORMS = ['WhatsApp','Shopee','Tokopedia','TikTok Shop','Website','Lainnya'];
 
@@ -356,7 +360,14 @@ function fail(e){ console.error(e); toast('Gagal: ' + (e?.message || e)); }
 
 /* order math */
 function itemsOf(o){ return o.order_items || []; }
-function orderSell(o){ return itemsOf(o).reduce((a,i)=>a + i.qty*Number(i.sell_price), 0); }
+function discPct(o){ return Math.min(100, Math.max(0, Number(o && o.discount_pct)||0)); }
+function afterDisc(n, pct){ return Math.round((Number(n)||0) * (1 - pct/100)); }
+function orderGross(o){ return itemsOf(o).reduce((a,i)=>a + i.qty*Number(i.sell_price), 0); }
+function orderSell(o){ return afterDisc(orderGross(o), discPct(o)); }   // harga jual setelah diskon
+function lineSell(o, i){ return i.qty*Number(i.sell_price)*(1 - discPct(o)/100); }
+/* harga coret: sebelum diskon dicoret, sesudah diskon tebal */
+function priceHtml(before, pct){ return pct ? `<s class="was">${rp(before)}</s> <b>${rp(afterDisc(before,pct))}</b>` : rp(before); }
+const parsePct = v => { const n = parseFloat(String(v??'').replace('%','').replace(',','.')); return isNaN(n) ? 0 : Math.min(100, Math.max(0, n)); };
 function orderCost(o){ return itemsOf(o).reduce((a,i)=>a + i.qty*Number(i.cost_price), 0); }
 function orderProfit(o){ return orderSell(o) - orderCost(o) - Number(o.extra_cost||0); }
 function orderTotal(o){ return orderSell(o) + Number(o.shipping_fee||0); }
@@ -515,7 +526,7 @@ function renderDashboard(){
   const byProd = {};
   valid.forEach(o => itemsOf(o).forEach(i => {
     const k = i.product_name; byProd[k] = byProd[k] || {qty:0, profit:0};
-    byProd[k].qty += i.qty; byProd[k].profit += i.qty*(i.sell_price-i.cost_price);
+    byProd[k].qty += i.qty; byProd[k].profit += lineSell(o,i) - i.qty*i.cost_price;
   }));
   const top = Object.entries(byProd).sort((a,b)=>b[1].qty-a[1].qty).slice(0,6);
   const maxQ = Math.max(1, ...top.map(t=>t[1].qty));
@@ -587,7 +598,7 @@ function ordersTable(list){
         <td><b>${esc(o.order_no)}</b>${o.source==='web'?' <span title="Dari toko online">🛍</span>':''}<div class="small muted">${fmtDate(o.order_date)} · ${esc(o.channel||'')}</div></td>
         <td>${esc(o.customer_name)}<div class="small muted">${esc(o.customer_phone||'')}</div></td>
         <td class="hide-m small">${itemsOf(o).map(i=>`${esc(i.product_name)} ×${i.qty}`).join('<br>')}</td>
-        <td class="num">${rp(orderTotal(o))}</td>
+        <td class="num">${discPct(o)?`<s class="was small">${rp(orderGross(o)+Number(o.shipping_fee||0))}</s><br>`:""}${rp(orderTotal(o))}</td>
         <td class="num hide-m ${orderProfit(o)<0?'neg':''}">${rp(orderProfit(o))}</td>
         <td>${pill(o.status)} ${o.status!=='batal'?payPill(o):''}${o.invoice_ready===false?' <span class="pill pay-menunggu">Isi ongkir</span>':''}${o.tracking_no?`<div class="small muted">${esc(o.courier||'')} ${esc(o.tracking_no)}</div>`:''}</td>
         <td class="num">
@@ -610,7 +621,7 @@ function renderOrders(){
   $('#page').innerHTML = alertsHtml() + `
   <div class="head">
     <div><h1>Pesanan</h1><p>Catat pesanan, teruskan ke supplier, kirim resi ke pembeli.</p></div>
-    <button class="btn primary" onclick="openOrder()">+ Pesanan baru</button>
+    <div class="row"><button class="btn" onclick="openOrderBulk()">Upload massal</button><button class="btn primary" onclick="openOrder()">+ Pesanan baru</button></div>
   </div>
   <div class="status-tabs">
     <button data-s="semua" class="${ui.orderStatus==='semua'?'on':''}">Semua<span class="c">${base.length}</span></button>
@@ -620,7 +631,7 @@ function renderOrders(){
     <input class="search" id="oq" placeholder="Cari no, nama, resi, produk…" value="${esc(ui.orderQ)}">
     <select id="om"><option value="">Semua bulan</option>${months.map(m=>`<option value="${m}" ${ui.orderMonth===m?'selected':''}>${new Date(m+'-01T00:00:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'})}</option>`).join('')}</select>
     <select id="opay"><option value="">Semua pembayaran</option>${Object.entries(PAY).map(([k,t])=>`<option value="${k}" ${ui.payFilter===k?'selected':''}>${t}</option>`).join('')}</select>
-    <select id="osrc"><option value="">Semua sumber</option><option value="web" ${ui.srcFilter==='web'?'selected':''}>Toko online</option><option value="admin" ${ui.srcFilter==='admin'?'selected':''}>Input admin</option></select>
+    <select id="osrc"><option value="">Semua sumber</option><option value="web" ${ui.srcFilter==='web'?'selected':''}>Toko online</option><option value="admin" ${ui.srcFilter==='admin'?'selected':''}>Input admin</option><option value="import" ${ui.srcFilter==='import'?'selected':''}>Upload massal</option></select>
     <button class="btn" onclick="exportOrdersCSV()">Export CSV</button>
   </div>
   <div class="card">${ordersTable(list)}</div>`;
@@ -674,7 +685,7 @@ function openOrder(id){
   const o = id ? S.orders.find(x=>x.id===id) : null;
   draft = o ? JSON.parse(JSON.stringify(o)) : {
     order_no:nextOrderNo(), order_date:today(), customer_id:null, customer_name:'', customer_phone:'', shipping_address:'',
-    channel:'WhatsApp', courier:'JNE', shipping_fee:0, extra_cost:0, status:'baru', tracking_no:'', notes:'', order_items:[],
+    channel:'WhatsApp', courier:'JNE', shipping_fee:0, extra_cost:0, discount_pct:0, status:'baru', tracking_no:'', notes:'', order_items:[],
     payment_status:'belum', invoice_ready:true
   };
   if (!draft.order_items.length) draft.order_items.push(blankItem());
@@ -709,9 +720,10 @@ function openOrder(id){
       <div class="grid g2" style="margin-top:16px">
         <div class="grid">
           <div class="grid g2">
+            <div><label>Diskon (%)</label><div class="pct-in"><input id="f_disc" inputmode="decimal" placeholder="0" value="${discPct(draft)||''}"><span>%</span></div></div>
             <div><label>Ongkir (dibayar pembeli)</label><input id="f_ship" inputmode="numeric" value="${Number(draft.shipping_fee)||''}"></div>
-            <div><label>Biaya lain (admin, packing, iklan)</label><input id="f_extra" inputmode="numeric" value="${Number(draft.extra_cost)||''}"></div>
           </div>
+          <div><label>Biaya lain (admin, packing, iklan)</label><input id="f_extra" inputmode="numeric" value="${Number(draft.extra_cost)||''}"></div>
           <div class="grid g2">
             <div><label>No. resi</label><input id="f_resi" value="${esc(draft.tracking_no||'')}"></div>
             <div><label>Pembayaran</label><select id="f_pay">${Object.entries(PAY).map(([k,t])=>`<option value="${k}" ${payStatus(draft)===k?'selected':''}>${t}</option>`).join('')}</select></div>
@@ -737,7 +749,7 @@ function openOrder(id){
         <td><input class="i_qty" inputmode="numeric" value="${it.qty}"></td>
         <td><input class="i_cost" inputmode="numeric" value="${Number(it.cost_price)||''}"></td>
         <td><input class="i_sell" inputmode="numeric" value="${Number(it.sell_price)||''}"></td>
-        <td class="num i_sub">${rp(it.qty*it.sell_price)}</td>
+        <td class="num i_sub">${priceHtml(it.qty*it.sell_price, discPct(draft))}</td>
         <td><button class="btn sm ghost i_del" title="Hapus">✕</button></td>
       </tr>`).join('');
     $('#itemsBody').querySelectorAll('tr').forEach(tr=>{
@@ -750,17 +762,18 @@ function openOrder(id){
       };
       tr.querySelector('.i_name').oninput = e => it.product_name = e.target.value;
       const upd = () => { it.qty = Math.max(1, parseInt(tr.querySelector('.i_qty').value)||1); it.cost_price = num(tr.querySelector('.i_cost').value); it.sell_price = num(tr.querySelector('.i_sell').value);
-        tr.querySelector('.i_sub').textContent = rp(it.qty*it.sell_price); drawSum(); };
+        tr.querySelector('.i_sub').innerHTML = priceHtml(it.qty*it.sell_price, discPct(draft)); drawSum(); };
       tr.querySelectorAll('.i_qty,.i_cost,.i_sell').forEach(i=>i.oninput=upd);
       tr.querySelector('.i_del').onclick = () => { draft.order_items.splice(+tr.dataset.ix,1); if(!draft.order_items.length) draft.order_items.push(blankItem()); drawItems(); };
     });
     drawSum();
   }
   function drawSum(){
-    draft.shipping_fee = num($('#f_ship').value); draft.extra_cost = num($('#f_extra').value);
-    const sell = orderSell(draft), cost = orderCost(draft), pr = orderProfit(draft);
+    draft.shipping_fee = num($('#f_ship').value); draft.extra_cost = num($('#f_extra').value); draft.discount_pct = parsePct($('#f_disc').value);
+    const sell = orderSell(draft), cost = orderCost(draft), pr = orderProfit(draft), pct = discPct(draft), gross = orderGross(draft);
     $('#sumBox').innerHTML = `
-      <div class="ln"><span>Total harga jual</span><b>${rp(sell)}</b></div>
+      <div class="ln"><span>Total harga jual</span><span>${priceHtml(gross, pct)}</span></div>
+      ${pct?`<div class="ln disc"><span>Diskon ${String(pct).replace('.',',')}%</span><span>−${rp(gross-sell)}</span></div>`:''}
       <div class="ln"><span>Ongkir</span><span>${rp(draft.shipping_fee)}</span></div>
       <div class="ln tot"><span>Tagihan ke pembeli</span><span>${rp(sell+draft.shipping_fee)}</span></div>
       <div class="ln muted" style="margin-top:10px"><span>Bayar ke supplier (modal + ongkir)</span><span>${rp(cost+draft.shipping_fee)}</span></div>
@@ -768,6 +781,9 @@ function openOrder(id){
       <div class="ln tot"><span>Keuntungan</span><span class="${pr<0?'neg':'pos'}">${rp(pr)}</span></div>`;
   }
   $('#f_ship').oninput = drawSum; $('#f_extra').oninput = drawSum;
+  $('#f_disc').oninput = () => { draft.discount_pct = parsePct($('#f_disc').value);
+    $('#itemsBody').querySelectorAll('tr').forEach(tr => { const it = draft.order_items[+tr.dataset.ix]; tr.querySelector('.i_sub').innerHTML = priceHtml(it.qty*it.sell_price, discPct(draft)); });
+    drawSum(); };
   $('#addItem').onclick = () => { draft.order_items.push(blankItem()); drawItems(); };
   $('#f_cust').onchange = e => {
     const c = S.customers.find(x=>x.id===e.target.value);
@@ -788,7 +804,7 @@ async function saveOrder(){
     order_no: $('#f_no').value.trim(), order_date: $('#f_date').value || today(), status: $('#f_status').value,
     customer_id: $('#f_cust').value || null, customer_name: $('#f_cname').value.trim(), customer_phone: $('#f_cphone').value.trim(),
     shipping_address: $('#f_addr').value.trim(), channel: $('#f_channel').value, courier: $('#f_courier').value,
-    shipping_fee: num($('#f_ship').value), extra_cost: num($('#f_extra').value),
+    shipping_fee: num($('#f_ship').value), extra_cost: num($('#f_extra').value), discount_pct: parsePct($('#f_disc').value),
     tracking_no: $('#f_resi').value.trim() || null, notes: $('#f_notes').value.trim() || null,
     payment_status: $('#f_pay').value, invoice_ready: $('#f_ready').checked,
   };
@@ -850,7 +866,8 @@ function msgInvoice(o){
   const st = S.settings||{}, link = payLink(o);
   return [
     `*${st.store_name||'Invoice'}*`, `Pesanan ${o.order_no} · ${fmtDate(o.order_date)}`, '',
-    ...itemsOf(o).map(i=>`• ${i.product_name} × ${i.qty} = ${rp(i.qty*i.sell_price)}`),
+    ...itemsOf(o).map(i=>`• ${i.product_name} × ${i.qty} = ${discPct(o) ? `~${rp(i.qty*i.sell_price)}~ ${rp(afterDisc(i.qty*i.sell_price, discPct(o)))}` : rp(i.qty*i.sell_price)}`),
+    ...(discPct(o) ? [`Diskon ${String(discPct(o)).replace('.',',')}%: −${rp(orderGross(o)-orderSell(o))}`] : []),
     `Ongkir (${o.courier||'-'}): ${rp(o.shipping_fee)}`,
     `*Total: ${rp(orderTotal(o))}*`, '',
     `Dikirim ke: ${o.customer_name}, ${o.shipping_address||'-'}`, '',
@@ -882,7 +899,7 @@ function openOrderActions(id){
     <div class="mh"><h3>${esc(o.order_no)} · ${esc(o.customer_name)}</h3><button class="x" data-close>×</button></div>
     <div class="mb">
       <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <div>${pill(o.status)} ${payPill(o)} <span class="muted small">Total ${rp(orderTotal(o))} · Untung <b class="${orderProfit(o)<0?'neg':'pos'}">${rp(orderProfit(o))}</b></span></div>
+        <div>${pill(o.status)} ${payPill(o)} ${discPct(o)?`<span class="pill disc-pill">Diskon ${String(discPct(o)).replace('.',',')}%</span>`:''} <span class="muted small">Total ${discPct(o)?`<s class="was">${rp(orderGross(o)+Number(o.shipping_fee||0))}</s> `:''}${rp(orderTotal(o))} · Untung <b class="${orderProfit(o)<0?'neg':'pos'}">${rp(orderProfit(o))}</b></span></div>
         <div class="row">
           <select id="qStatus" style="width:auto">${STATUSES.map(s=>`<option value="${s.k}" ${o.status===s.k?'selected':''}>${s.t}</option>`).join('')}</select>
           <input id="qResi" placeholder="No. resi" value="${esc(o.tracking_no||'')}" style="width:150px">
@@ -1081,7 +1098,7 @@ function parseCSV(text){
 }
 
 /* --- pembaca XLSX ringan (tanpa library luar) --- */
-async function readXlsx(buf){
+async function readXlsx(buf, sheetRe){
   const dv = new DataView(buf), u8 = new Uint8Array(buf);
   let eocd = -1; for (let i = buf.byteLength-22; i >= Math.max(0, buf.byteLength-66000); i--) if (dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
   if (eocd < 0) throw new Error('File Excel tidak valid');
@@ -1104,7 +1121,7 @@ async function readXlsx(buf){
   // sheet pertama (atau sheet bernama "Produk")
   const wb = xml(await get('xl/workbook.xml')), rels = xml(await get('xl/_rels/workbook.xml.rels')||'<x/>');
   const sheets=[...wb.getElementsByTagName('sheet')];
-  const pick = sheets.find(s=>/produk/i.test(s.getAttribute('name'))) || sheets[0];
+  const pick = sheets.find(s=>(sheetRe||/produk/i).test(s.getAttribute('name'))) || sheets[0];
   const rid = pick.getAttribute('r:id') || pick.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
   let target = [...rels.getElementsByTagName('Relationship')].find(r=>r.getAttribute('Id')===rid)?.getAttribute('Target') || 'worksheets/sheet1.xml';
   target = target.replace(/^\/?xl\//,'').replace(/^\//,'');
@@ -1225,17 +1242,21 @@ function buildTemplateXlsx(){
     '8. Simpan sebagai .xlsx lalu upload di Admin → Produk → Upload massal.'];
   const sheet2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="120" customWidth="1"/></cols><sheetData>${tips.map((t,i)=>`<row r="${i+1}">${cell(t,i+1,0,i===0?5:0)}</row>`).join('')}</sheetData></worksheet>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  return xlsxPack('Produk', sheet1, sheet2);
+}
+const XLSX_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
 <fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FF013A71"/><name val="Arial"/></font><font><b/><sz val="13"/><color rgb="FF013A71"/><name val="Arial"/></font></fonts>
 <fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF013A71"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFE6F20"/></patternFill></fill></fills>
 <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="6"><xf fontId="0" fillId="0" borderId="0"/><xf fontId="1" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf fontId="2" fillId="3" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf fontId="3" fillId="0" borderId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+function xlsxPack(sheetName, sheet1, sheet2){
+  const styles = XLSX_STYLES;
   return zipStore([
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Produk" sheetId="1" r:id="rId1"/><sheet name="Petunjuk" sheetId="2" r:id="rId2"/></sheets></workbook>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/><sheet name="Petunjuk" sheetId="2" r:id="rId2"/></sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/worksheets/sheet1.xml', sheet1], ['xl/worksheets/sheet2.xml', sheet2], ['xl/styles.xml', styles],
   ]);
@@ -1303,6 +1324,198 @@ function openBulk(){
     busy(false);
   };
   $('#bulkPhotos').onchange = e => bulkPhotos([...e.target.files]);
+}
+
+/* =====================================================================
+   UPLOAD MASSAL PESANAN (penjualan offline)
+   ===================================================================== */
+const ORDER_COLS = [
+  ['order_no',     ['nopesanan','nopesan','nomorpesanan','no','nonota','nota','ref','orderno']],
+  ['order_date',   ['tanggal','tgl','date','tanggalpesanan']],
+  ['customer_name',['namapembeli','pembeli','namapelanggan','pelanggan','nama','customer']],
+  ['customer_phone',['nohpwa','nohp','hp','wa','nowa','telepon','phone']],
+  ['shipping_address',['alamat','alamatpengiriman','address']],
+  ['channel',      ['kanal','channel','sumber']],
+  ['courier',      ['kurir','courier','ekspedisi']],
+  ['sku',          ['sku','kode','kodeproduk']],
+  ['product_name', ['namaproduk','produk','product','item']],
+  ['qty',          ['qty','jumlah','jml','kuantitas']],
+  ['sell_price',   ['hargajual','harga','hargasatuan','price']],
+  ['cost_price',   ['hargamodal','modal','hpp']],
+  ['discount_pct', ['diskon','diskonpersen','disc','discount']],
+  ['shipping_fee', ['ongkir','ongkoskirim','shipping']],
+  ['extra_cost',   ['biayalain','biaya','extracost']],
+  ['status',       ['status','statuspesanan']],
+  ['payment_status',['pembayaran','statuspembayaran','bayar','payment']],
+  ['tracking_no',  ['noresi','resi','tracking']],
+  ['notes',        ['catatan','keterangan','notes']],
+];
+const ORDER_HEAD = ['No. Pesanan','Tanggal (YYYY-MM-DD)','Nama Pembeli','No. HP / WA','Alamat','Kanal','Kurir','SKU','Nama Produk','Qty','Harga Jual','Harga Modal','Diskon (%)','Ongkir','Biaya Lain','Status','Pembayaran (lunas/belum)','No. Resi','Catatan'];
+const STATUS_ALIAS = {baru:'baru', dibayar:'dibayar', lunas:'dibayar', diproses:'diproses', diteruskan:'diproses', diteruskankesupplier:'diproses', dikirim:'dikirim', selesai:'selesai', batal:'batal', dibatalkan:'batal', retur:'retur'};
+function parseDateCell(v){
+  if (v === '' || v == null) return today();
+  if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.toISOString().slice(0,10); }
+  const t = String(v).trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t); if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(t); if (m) { const y = m[3].length===2 ? '20'+m[3] : m[3]; return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; }
+  return null;
+}
+function rowsToOrders(table){
+  if (table.length < 2) throw new Error('File kosong atau hanya berisi judul kolom');
+  const head = table[0].map(normKey), idx = {};
+  ORDER_COLS.forEach(([k, al]) => { const i = head.findIndex(h => al.includes(h)); if (i >= 0) idx[k] = i; });
+  if (idx.customer_name === undefined) throw new Error('Kolom "Nama Pembeli" tidak ditemukan. Gunakan template pesanan.');
+  if (idx.product_name === undefined && idx.sku === undefined) throw new Error('Kolom "Nama Produk" atau "SKU" tidak ditemukan.');
+  const bySku = {}, byName = {};
+  S.products.forEach(p => { if (p.sku) bySku[String(p.sku).trim().toLowerCase()] = p; byName[String(p.name).trim().toLowerCase()] = p; });
+  const usedNo = new Set(S.orders.map(o => String(o.order_no)));
+  // sidik pesanan untuk baris tanpa No. Pesanan: tanggal + pembeli + HP + produk×qty
+  const sig = (date, name, phone, items) => [date, String(name||'').trim().toLowerCase(), String(phone||'').replace(/\D/g,''),
+    items.map(i => String(i.product_name||'').trim().toLowerCase()+'×'+i.qty).sort().join(',')].join('|');
+  const existingSig = new Set(S.orders.map(o => sig(o.order_date, o.customer_name, o.customer_phone, itemsOf(o))));
+  const groups = new Map();
+  table.slice(1).forEach((r, n) => {
+    const g = k => idx[k] === undefined ? '' : (r[idx[k]] ?? '');
+    const txt = k => String(g(k)).trim();
+    const no = txt('order_no');
+    if (/^contoh/i.test(no)) return;                      // baris contoh di template
+    if (!txt('customer_name') && !txt('product_name') && !txt('sku')) return;
+    const date = parseDateCell(g('order_date'));
+    const key = no ? 'no:'+no : ['auto', date, txt('customer_name').toLowerCase(), txt('customer_phone').replace(/\D/g,'')].join('|');
+    if (!groups.has(key)) groups.set(key, { _lines:[], _err:[], _warn:[], order:{ order_no:no }, items:[] });
+    const G = groups.get(key), o = G.order;
+    G._lines.push(n + 2);
+    const setOnce = (k, v) => { if ((o[k] === undefined || o[k] === '' || o[k] === null) && v !== '' && v !== null && v !== undefined) o[k] = v; };
+    if (!date) G._err.push(`Tanggal baris ${n+2} tidak dikenali`);
+    setOnce('order_date', date); setOnce('customer_name', txt('customer_name')); setOnce('customer_phone', txt('customer_phone'));
+    setOnce('shipping_address', txt('shipping_address')); setOnce('channel', txt('channel')); setOnce('courier', txt('courier'));
+    setOnce('tracking_no', txt('tracking_no')); setOnce('notes', txt('notes'));
+    if (txt('discount_pct') !== '') setOnce('discount_pct', parsePct(g('discount_pct')));
+    if (txt('shipping_fee') !== '') setOnce('shipping_fee', parseIDR(g('shipping_fee')));
+    if (txt('extra_cost') !== '') setOnce('extra_cost', parseIDR(g('extra_cost')));
+    if (txt('status')) { const st = STATUS_ALIAS[normKey(txt('status'))]; if (st) setOnce('status', st); else G._err.push(`Status "${txt('status')}" tidak dikenal`); }
+    if (txt('payment_status')) setOnce('payment_status', /lunas|sudah|ya|paid/i.test(txt('payment_status')) ? 'lunas' : 'belum');
+    // produk
+    const sku = txt('sku'), pname = txt('product_name');
+    const p = (sku && bySku[sku.toLowerCase()]) || (pname && byName[pname.toLowerCase()]) || null;
+    const qty = parseInt(String(g('qty')).replace(/\D/g,''), 10) || 0;
+    const sell = txt('sell_price') !== '' ? parseIDR(g('sell_price')) : (p ? Number(p.sell_price) : null);
+    const cost = txt('cost_price') !== '' ? parseIDR(g('cost_price')) : (p ? Number(p.cost_price) : 0);
+    if (!p && !pname) G._err.push(`SKU "${sku}" tidak ditemukan (baris ${n+2})`);
+    if (!qty) G._err.push(`Qty kosong (baris ${n+2})`);
+    if (sell === null || Number.isNaN(sell)) G._err.push(`Harga jual kosong untuk produk baru "${pname||sku}"`);
+    if (Number.isNaN(cost)) G._err.push(`Harga modal bukan angka (baris ${n+2})`);
+    if (!p && pname) G._warn.push(`"${pname}" tidak ada di daftar produk, dicatat manual`);
+    G.items.push({ product_id: p ? p.id : null, supplier_id: p ? p.supplier_id : null, product_name: p ? p.name : pname,
+                   qty: Math.max(1, qty), sell_price: Number(sell)||0, cost_price: Number(cost)||0 });
+  });
+  return [...groups.values()].map(G => {
+    const o = G.order;
+    o.status = o.status || 'selesai'; o.channel = o.channel || 'Offline';
+    o.discount_pct = o.discount_pct || 0; o.shipping_fee = Number(o.shipping_fee)||0; o.extra_cost = Number(o.extra_cost)||0;
+    if (!o.customer_name) G._err.push('Nama pembeli kosong');
+    if (o.order_no && usedNo.has(o.order_no)) G._err.push('No. pesanan sudah ada (dilewati)');
+    if (!o.order_no && existingSig.has(sig(o.order_date, o.customer_name, o.customer_phone, G.items))) G._err.push('Pesanan yang sama sudah tercatat (dilewati)');
+    if (Number.isNaN(o.shipping_fee) || Number.isNaN(o.extra_cost)) G._err.push('Ongkir/biaya bukan angka');
+    G._err = [...new Set(G._err)]; G._warn = [...new Set(G._warn)];
+    return G;
+  });
+}
+function buildOrderTemplateXlsx(){
+  const x = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const col = i => { let s=''; i++; while(i){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; };
+  const cell = (v, r, c, st) => {
+    const ref = col(c)+r, s = st ? ` s="${st}"` : '';
+    if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"${s}><v>${v}</v></c>`;
+    if (v === '' || v == null) return st ? `<c r="${ref}"${s}/>` : '';
+    return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  };
+  const p1 = S.products[0] || {sku:'KOPI-0001', name:'Kopi Arabika 240 g', sell_price:85000, cost_price:60000};
+  const p2 = S.products[1] || {sku:'KOPI-0002', name:'Kopi Robusta 240 g', sell_price:70000, cost_price:50000};
+  const d = today();
+  const ex = [
+    ['CONTOH-1', d, 'Budi Santoso', '081234567890', 'Jl. Sesetan No. 1, Denpasar', 'Offline', '', p1.sku||'', p1.name, 2, '', '', 10, 0, 0, 'selesai', 'lunas', '', 'Baris contoh, tidak ikut diimpor'],
+    ['CONTOH-1', d, 'Budi Santoso', '081234567890', '', '', '', p2.sku||'', p2.name, 1, '', '', '', '', '', '', '', '', ''],
+    ['CONTOH-2', d, 'Sari', '', '', 'Offline', '', '', 'Produk di luar katalog', 1, 50000, 30000, '', '', '', 'selesai', 'lunas', '', ''],
+  ];
+  const req = [2,8,9];
+  const head = `<row r="1" ht="34" customHeight="1">${ORDER_HEAD.map((h,i)=>cell(h,1,i,req.includes(i)?2:1)).join('')}</row>`;
+  const body = ex.map((r,ri)=>`<row r="${ri+2}">${r.map((v,ci)=>cell(v,ri+2,ci,[10,11,13,14].includes(ci)?4:0)).join('')}</row>`).join('');
+  const widths=[14,14,22,16,32,12,12,14,36,7,13,13,10,11,11,12,14,16,28];
+  const sheet1 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${head}${body}</sheetData>
+<dataValidations count="4"><dataValidation type="list" allowBlank="1" sqref="P2:P2000"><formula1>"baru,dibayar,diproses,dikirim,selesai,batal,retur"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="Q2:Q2000"><formula1>"lunas,belum"</formula1></dataValidation><dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" error="Diskon diisi 0 sampai 100, tanpa tanda %." sqref="M2:M2000"><formula1>0</formula1><formula2>100</formula2></dataValidation><dataValidation type="list" allowBlank="1" sqref="F2:F2000"><formula1>"${CHANNELS.join(',')}"</formula1></dataValidation></dataValidations></worksheet>`;
+  const tips = ['Cara mengisi template pesanan Veneta Store','',
+    '1. Satu baris = satu produk dalam pesanan. Kolom oranye wajib: Nama Pembeli, Nama Produk (atau SKU), dan Qty.',
+    '2. Pesanan berisi beberapa produk: tulis No. Pesanan yang sama di setiap barisnya. Data pembeli, diskon, ongkir, dan status cukup diisi di baris pertama.',
+    '3. No. Pesanan boleh kosong: baris dengan tanggal, nama, dan no. HP yang sama digabung jadi satu pesanan, dan nomor dibuat otomatis. Pesanan yang persis sama dengan yang sudah tercatat dilewati.',
+    '4. SKU atau Nama Produk dicocokkan dengan daftar produk. Harga Jual & Harga Modal kosong = memakai harga produk.',
+    '5. Diskon (%) berlaku untuk seluruh harga produk dalam pesanan (bukan ongkir). Tulis angka saja, mis. 10 untuk 10%.',
+    '6. Status kosong = selesai, Kanal kosong = Offline. Status dibayar/diproses/dikirim/selesai otomatis tercatat lunas.',
+    '7. Tanggal ditulis 2026-12-07 atau 07/12/2026. Kosong = hari ini. Harga ditulis angka saja tanpa "Rp" atau titik.',
+    '8. Baris dengan No. Pesanan diawali "CONTOH" tidak ikut diimpor. No. Pesanan yang sudah ada dilewati, jadi aman diupload ulang.',
+    '9. Simpan sebagai .xlsx lalu upload di Admin → Pesanan → Upload massal.'];
+  const sheet2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="130" customWidth="1"/></cols><sheetData>${tips.map((t,i)=>`<row r="${i+1}">${cell(t,i+1,0,i===0?5:0)}</row>`).join('')}</sheetData></worksheet>`;
+  return xlsxPack('Pesanan', sheet1, sheet2);
+}
+function openOrderBulk(){
+  modal(`
+    <div class="mh"><h3>Upload massal pesanan</h3><button class="x" data-close>×</button></div>
+    <div class="mb">
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card pad"><b>1. Unduh template</b><p class="small muted" style="margin:6px 0 10px">Satu baris satu produk. Baris dengan <b>No. Pesanan</b> sama digabung jadi satu pesanan. Ada kolom <b>Diskon (%)</b>.</p>
+          <button class="btn sm primary" id="otplXlsx">Template pesanan (Excel)</button></div>
+        <div class="card pad"><b>2. Upload file</b><p class="small muted" style="margin:6px 0 10px">Format .xlsx atau .csv. No. pesanan yang sudah ada dilewati, jadi aman diupload ulang.</p>
+          <label class="btn sm" style="margin:0;color:var(--ink)">Pilih file<input type="file" id="obFile" accept=".xlsx,.csv,text/csv" hidden></label> <span class="small muted" id="obName"></span>
+          <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:10px;font-weight:500"><input type="checkbox" id="obCust" checked style="width:auto"> Simpan pembeli baru ke daftar pelanggan</label></div>
+      </div>
+      <div id="obPreview"><div class="empty">Pilih file pesanan untuk melihat pratinjau.</div></div>
+    </div>
+    <div class="mf"><span class="small muted" id="obSum" style="margin-right:auto"></span><button class="btn" data-close>Tutup</button><button class="btn primary" id="obGo" disabled>Impor pesanan</button></div>`, true);
+  let groups = [];
+  $('#otplXlsx').onclick = () => { const a=document.createElement('a'); a.href=URL.createObjectURL(buildOrderTemplateXlsx()); a.download='template-pesanan-veneta-store.xlsx'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); };
+  $('#obFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    $('#obName').textContent = f.name;
+    try {
+      const table = /\.xlsx$/i.test(f.name) ? await readXlsx(await f.arrayBuffer(), /pesanan|order/i) : parseCSV(await f.text());
+      groups = rowsToOrders(table); draw();
+    } catch(err){ $('#obPreview').innerHTML = `<div class="alert">${esc(err.message||err)}</div>`; $('#obGo').disabled = true; $('#obSum').textContent=''; }
+  };
+  function draw(){
+    const ok = groups.filter(g=>!g._err.length), bad = groups.filter(g=>g._err.length);
+    const omzet = ok.reduce((a,g)=>a+orderSell({order_items:g.items, discount_pct:g.order.discount_pct}),0);
+    $('#obSum').textContent = `${ok.length} pesanan siap (${ok.reduce((a,g)=>a+g.items.length,0)} produk, omzet ${rp(omzet)}) · ${bad.length} perlu diperbaiki`;
+    $('#obGo').disabled = !ok.length;
+    $('#obPreview').innerHTML = `
+      ${bad.length?`<div class="alert">${bad.length} pesanan tidak akan diimpor. Perbaiki di file lalu upload ulang, atau lanjutkan untuk mengimpor yang valid saja.</div>`:''}
+      ${!groups.length?`<div class="empty">Tidak ada baris pesanan di file ini (baris CONTOH tidak dihitung).</div>`:`
+      <div class="tbl-wrap" style="max-height:380px;border:1px solid var(--line);border-radius:12px"><table>
+      <thead><tr><th>Baris</th><th>No. / Tanggal</th><th>Pembeli</th><th>Produk</th><th class="num">Total</th><th>Status</th><th>Keterangan</th></tr></thead>
+      <tbody>${groups.map(g=>{ const o=g.order, f={order_items:g.items, discount_pct:o.discount_pct, shipping_fee:o.shipping_fee}; const pct=discPct(f); return `<tr>
+        <td class="muted">${g._lines.length>1?g._lines[0]+'–'+g._lines[g._lines.length-1]:g._lines[0]}</td>
+        <td><b>${esc(o.order_no||'(otomatis)')}</b><div class="small muted">${esc(o.order_date?fmtDate(o.order_date):'—')} · ${esc(o.channel)}</div></td>
+        <td>${esc(o.customer_name||'—')}<div class="small muted">${esc(o.customer_phone||'')}</div></td>
+        <td style="min-width:240px">${g.items.map(i=>`<div class="small">${esc(i.product_name||'?')} × ${i.qty} · ${priceHtml(i.qty*i.sell_price,pct)}</div>`).join('')}</td>
+        <td class="num">${pct?`<span class="pill disc-pill">−${String(pct).replace('.',',')}%</span><br><s class="was small">${rp(orderGross(f)+o.shipping_fee)}</s><br>`:''}<b>${rp(orderTotal(f))}</b></td>
+        <td>${pill(o.status)}</td>
+        <td style="min-width:180px">${g._err.length?`<span class="pill st-retur" style="white-space:normal">${esc(g._err.join('; '))}</span>`:`<span class="pill st-selesai">Siap</span>`}${g._warn.length?`<div class="small muted" style="margin-top:4px">${esc(g._warn.join('; '))}</div>`:''}</td>
+      </tr>`; }).join('')}</tbody></table></div>`}`;
+  }
+  $('#obGo').onclick = async () => {
+    const ok = groups.filter(g=>!g._err.length).map(g=>({ order:g.order, items:g.items }));
+    $('#obGo').disabled = true; $('#obGo').textContent = 'Mengimpor…'; busy(true);
+    try {
+      const res = await api('bulkOrders', { orders: ok, opts:{ save_customers: $('#obCust').checked } });
+      await loadAll();
+      toast(`Selesai: ${res.created} pesanan (${res.items} produk)${res.customers_created?`, ${res.customers_created} pelanggan baru`:''}${res.skipped&&res.skipped.length?`, ${res.skipped.length} dilewati`:''}`);
+      closeModal(); ui.srcFilter = 'import'; go('orders');
+    } catch(e){ fail(e); $('#obGo').disabled = false; $('#obGo').textContent = 'Impor pesanan'; }
+    busy(false);
+  };
 }
 
 function downloadTemplateCSV(){
@@ -1460,7 +1673,7 @@ function renderReports(){
   const retur = inR.filter(o=>o.status==='retur'), batal = inR.filter(o=>o.status==='batal');
   const returLoss = retur.reduce((a,o)=>a+Number(o.extra_cost||0),0);
 
-  const group = (keyFn) => { const g={}; valid.forEach(o=>itemsOf(o).forEach(i=>{ const k=keyFn(o,i); g[k]=g[k]||{qty:0,omzet:0,modal:0}; g[k].qty+=i.qty; g[k].omzet+=i.qty*i.sell_price; g[k].modal+=i.qty*i.cost_price; })); return Object.entries(g).sort((a,b)=>(b[1].omzet-b[1].modal)-(a[1].omzet-a[1].modal)); };
+  const group = (keyFn) => { const g={}; valid.forEach(o=>itemsOf(o).forEach(i=>{ const k=keyFn(o,i); g[k]=g[k]||{qty:0,omzet:0,modal:0}; g[k].qty+=i.qty; g[k].omzet+=lineSell(o,i); g[k].modal+=i.qty*i.cost_price; })); return Object.entries(g).sort((a,b)=>(b[1].omzet-b[1].modal)-(a[1].omzet-a[1].modal)); };
   const byProd = group((o,i)=>i.product_name), bySup = group((o,i)=>supName(i.supplier_id)||'(tanpa supplier)'), byCh = group(o=>o.channel||'Lainnya');
   // harian
   const daily = {}; valid.forEach(o=>{ daily[o.order_date]=daily[o.order_date]||{n:0,omzet:0,profit:0}; daily[o.order_date].n++; daily[o.order_date].omzet+=orderSell(o); daily[o.order_date].profit+=orderProfit(o); });
@@ -1497,9 +1710,9 @@ function renderReports(){
 function exportOrdersCSV(useReportRange){
   let list = S.orders;
   if (useReportRange) list = list.filter(o=>o.order_date>=ui.repFrom && o.order_date<=ui.repTo);
-  const head = ['No','Tanggal','Status','Kanal','Pelanggan','HP','Alamat','Produk','Qty','Modal','Jual','Ongkir','Biaya lain','Total tagihan','Untung','Kurir','Resi'];
+  const head = ['No','Tanggal','Status','Kanal','Pelanggan','HP','Alamat','Produk','Qty','Modal','Jual sebelum diskon','Diskon (%)','Jual','Ongkir','Biaya lain','Total tagihan','Untung','Kurir','Resi'];
   const rows = list.map(o=>[o.order_no,o.order_date,statusLabel(o.status),o.channel,o.customer_name,o.customer_phone,o.shipping_address,
-    itemsOf(o).map(i=>i.product_name+' x'+i.qty).join('; '), itemsOf(o).reduce((a,i)=>a+i.qty,0), orderCost(o), orderSell(o),
+    itemsOf(o).map(i=>i.product_name+' x'+i.qty).join('; '), itemsOf(o).reduce((a,i)=>a+i.qty,0), orderCost(o), orderGross(o), discPct(o), orderSell(o),
     o.shipping_fee, o.extra_cost, orderTotal(o), orderProfit(o), o.courier, o.tracking_no]);
   const csv = [head, ...rows].map(r=>r.map(v=>{ const s=String(v??''); return /[",;\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }).join(',')).join('\n');
   const a = document.createElement('a');
