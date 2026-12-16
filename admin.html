@@ -915,6 +915,7 @@ function openOrderActions(id){
           </div>
         </div>
         ${payStatus(o)==='menunggu'?`<div class="alert" style="margin:0 0 8px;display:block">Pelanggan mengaku sudah bayar${o.paid_at?' pada '+new Date(o.paid_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):''}${o.payment_note?` — catatan: "${esc(o.payment_note)}"`:''}. Cek mutasi QRIS sebesar <b>${rp(orderTotal(o))}</b>.</div>`:''}
+        ${o.pg_invoice?`<div class="proof-row"><span class="pill ${o.payment_status==='lunas'?'pay-lunas':'pay-menunggu'}">DOKU · ${esc(o.pg_status||'PENDING')}</span><span class="muted small">${esc(o.pg_invoice)}${o.pg_channel?` · ${esc(o.pg_channel)}`:''}</span>${o.payment_status!=='lunas'?`<button class="btn sm" data-dkcheck="${o.id}">Cek status DOKU</button>`:''}</div>`:''}
         ${o.proof_url?`<div class="proof-row"><span>${payPill(o)}</span><span class="muted">${esc(o.payment_note||'')}${o.paid_amount?` · input ${rp(o.paid_amount)}`:''}${o.pay_attempts?` · percobaan ke-${esc(o.pay_attempts)}`:''}</span><a class="btn sm" href="${esc(o.proof_url)}" target="_blank" rel="noopener">Lihat bukti transfer</a></div>`:''}
         ${o.invoice_ready===false?`<div class="small muted" style="margin-bottom:8px">Pesanan ini menunggu ongkir. Edit pesanan untuk mengisi ongkir, lalu klik "Tagihan siap" agar QRIS tampil.</div>`:''}
         ${payLink(o)?`<div class="link-box"><input readonly value="${esc(payLink(o))}" id="pLink"><button class="btn sm" id="pCopy">Salin</button><a class="btn sm" href="${esc(payLink(o))}" target="_blank" rel="noopener">Buka</a></div>`
@@ -951,6 +952,13 @@ function openOrderActions(id){
     await updateOrder(id, { payment_status:'belum', ...(o.status==='dibayar'?{status:'baru'}:{}) }); openOrderActions(id);
   };
   $('#qSave').onclick = async () => { await updateOrder(id, {status:$('#qStatus').value, tracking_no:$('#qResi').value.trim()||null}); openOrderActions(id); };
+  const dkb = document.querySelector('[data-dkcheck]');
+  if (dkb) dkb.onclick = async () => {
+    dkb.disabled = true; dkb.textContent = 'Mengecek…'; busy(true);
+    try { const st = await api('dokuCheck', { id }); await loadAll(); toast('Status DOKU: ' + (st || '-')); openOrderActions(id); }
+    catch(e){ fail(e); dkb.disabled = false; dkb.textContent = 'Cek status DOKU'; }
+    busy(false);
+  };
   draw();
 }
 
@@ -1779,6 +1787,17 @@ function renderStore(){
       </div>
     </div>
     <div class="card pad grid">
+      <div class="row" style="justify-content:space-between"><b>Payment gateway DOKU</b><span class="pill ${st.doku_enabled?'pay-lunas':'pay-belum'}">${st.doku_enabled?'Aktif':'Nonaktif'} · ${esc(st.doku_env==='production'?'Production':'Sandbox')}</span></div>
+      <p class="small muted" style="margin:-4px 0 0">Pelanggan bisa bayar lewat halaman DOKU (QRIS, Virtual Account, e-wallet, kartu) dan status lunas tercatat otomatis. QRIS manual + upload bukti tetap tersedia sebagai cadangan.</p>
+      <label class="switch" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="so_dk" ${st.doku_enabled?'checked':''} style="width:auto"> Aktifkan pembayaran DOKU di halaman tagihan</label>
+      <div class="grid g2">
+        <div><label>Client ID</label><input id="so_dkid" value="${esc(st.doku_client_id||'')}" placeholder="BRN-xxxx-xxxxxxxxxxxxx" autocomplete="off"></div>
+        <div><label>Mode</label><select id="so_dkenv"><option value="sandbox" ${st.doku_env!=='production'?'selected':''}>Sandbox (uji coba)</option><option value="production" ${st.doku_env==='production'?'selected':''}>Production (uang asli)</option></select></div>
+      </div>
+      <p class="small muted" style="margin:0"><b>Secret Key tidak disimpan di sini.</b> Pasang di Apps Script → Project Settings → Script Properties → <code>DOKU_SECRET_KEY</code>.</p>
+      <div class="row"><button class="btn sm" id="so_dktest">Tes koneksi DOKU</button><span class="small muted" id="so_dkst"></span></div>
+    </div>
+    <div class="card pad grid">
       <b>Ongkos kirim</b>
       <label class="switch" style="font-weight:500;color:var(--ink)"><input type="radio" name="so_ship" value="flat" ${(st.shipping_mode||'flat')==='flat'?'checked':''}> Ongkir flat — pelanggan langsung bisa bayar</label>
       <div id="so_flatw"><label>Ongkir flat (isi 0 untuk gratis ongkir)</label><input id="so_flat" inputmode="numeric" value="${Number(st.flat_shipping)||0}"></div>
@@ -1805,6 +1824,7 @@ function renderStore(){
     shipping_note:$('#so_snote').value.trim()||null,
     store_address:$('#so_addr').value.trim()||null, contact_wa:$('#so_cwa').value.trim()||null, store_email:$('#so_mail').value.trim()||null,
     ig_url:$('#so_ig').value.trim()||null, tiktok_url:$('#so_tt').value.trim()||null, shopee_url:$('#so_sp').value.trim()||null, tokopedia_url:$('#so_tp').value.trim()||null,
+    doku_enabled:$('#so_dk').checked, doku_client_id:$('#so_dkid').value.trim()||null, doku_env:$('#so_dkenv').value,
   });
   const saveSt = async (patch, msg) => {
     busy(true);
@@ -1813,6 +1833,14 @@ function renderStore(){
     busy(false);
   };
   $('#so_save').onclick = () => saveSt(readForm(), 'Pengaturan toko disimpan');
+  $('#so_dktest').onclick = async () => {
+    const b = $('#so_dktest'), out = $('#so_dkst'); b.disabled = true; out.textContent = 'Menyimpan & mengetes…';
+    try {
+      S.settings = await api('save', { table:'settings', row:{ doku_client_id:$('#so_dkid').value.trim()||null, doku_env:$('#so_dkenv').value } });
+      const r = await api('dokuTest', {}); out.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; out.style.color = r.ok ? 'var(--good)' : 'var(--bad,#B42318)';
+    } catch(e){ out.textContent = '✗ ' + e.message; }
+    b.disabled = false;
+  };
   $('#so_open').onchange = () => saveSt({ store_open:$('#so_open').checked }, $('#so_open').checked ? 'Toko dibuka' : 'Toko ditutup');
   $('#so_copy').onclick = () => copyText($('#so_url').value.trim() || link);
   const syncShip = () => $('#so_flatw').style.display = document.querySelector('input[name=so_ship]:checked').value==='flat' ? '' : 'none';

@@ -239,6 +239,14 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .howto{margin:10px 0 0;padding-left:22px;color:var(--text);font-size:15px}
 .howto li{margin:4px 0}
 .proof{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+.doku-box{margin:18px 0 6px}
+.dk-note{text-align:center;color:var(--muted);font-size:13px;margin:8px 0 0;line-height:1.45}
+details.manual{margin-top:16px;border:1px solid var(--line);border-radius:16px;padding:0 16px}
+details.manual>summary{cursor:pointer;padding:14px 0;font-weight:700;font-size:14px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details.manual>summary::-webkit-details-marker{display:none}
+details.manual>summary::after{content:'+';font-size:20px;color:var(--muted)}
+details.manual[open]>summary::after{content:'−'}
+details.manual[open]{padding-bottom:16px}
 .proof h4{margin:0 0 2px;font-size:16px}
 .proof .sub{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.45}
 .amt{position:relative}
@@ -660,7 +668,7 @@ async function submitCheckout(){
 /* =====================================================================
    LINK TAGIHAN (?inv=TOKEN)
    ===================================================================== */
-let invTimer = null, freshInv = null, proofBusy = false;
+let invTimer = null, freshInv = null, proofBusy = false, pgPending = false, STATE_LAST_PAY = '';
 
 /* ---------- upload bukti bayar + cek otomatis ---------- */
 function proofForm(d){
@@ -722,7 +730,8 @@ async function renderInvoice(token, silent){
   clearTimeout(invTimer);
   if (!silent) v.innerHTML = `<div class="inv"><div class="card"><div class="in"><div class="skel" style="aspect-ratio:auto;height:220px"></div></div></div></div>`;
   let d;
-  try { d = await api('pub_invoice', { token }); }
+  const dkBack = new URLSearchParams(location.search).get('dk') === '1';
+  try { d = await api((dkBack && !silent) || pgPending ? 'pub_doku_status' : 'pub_invoice', { token }); }
   catch(e){
     if (silent) return;
     v.innerHTML = `<div class="inv"><div class="card"><div class="in" style="text-align:center">
@@ -732,6 +741,8 @@ async function renderInvoice(token, silent){
   }
   STORE = STORE || null; setTheme(d.store);
   const st = d.store, pay = d.payment_status, ready = d.invoice_ready;
+  pgPending = !!(d.doku && d.pg_status === 'PENDING' && pay !== 'lunas'); STATE_LAST_PAY = pay;
+  if (dkBack && !silent && pay === 'lunas') toast('Pembayaran diterima ✓');
   const stepIdx = Math.max(0, ORDER_STEPS.findIndex(s=>s[0]===d.status));
   const link = location.origin + location.pathname + '?inv=' + encodeURIComponent(token);
   const fresh = freshInv === token;
@@ -746,7 +757,31 @@ async function renderInvoice(token, silent){
   else if (pay === 'menunggu') payBlock = `
     <div class="banner wait">${d.pay_msg?esc(d.pay_msg):'Terima kasih! Pembayaran Anda sedang dicek admin.'} Status akan berubah otomatis di halaman ini.</div>
     ${st.phone?`<a class="btn wa block" style="margin-top:12px" target="_blank" rel="noopener" href="${waLink(st.phone, waMsg + '\n' + link)}">Kirim bukti bayar via WhatsApp</a>`:''}`;
-  else payBlock = `
+  else payBlock = d.doku ? `
+    <div style="text-align:center">
+      <div class="pay-label">Total yang harus dibayar</div>
+      ${d.discount_pct?`<div class="was-total"><s>${rp(d.subtotal_before + (Number(d.shipping_fee)||0))}</s><span class="disc-tag">Hemat ${String(d.discount_pct).replace('.',',')}%</span></div>`:''}
+      <div class="total-big" style="justify-content:center">${rp(d.total)} <button class="btn sm" id="cpTotal">Salin</button></div>
+    </div>
+    <div class="doku-box">
+      ${pgPending?`<div class="banner info" style="margin:0 0 12px">Menunggu pembayaran di DOKU. Setelah kamu bayar, status di halaman ini berubah otomatis.</div>`:''}
+      <button class="btn primary block" id="dkPay">${pgPending?'Lanjutkan pembayaran':'Bayar sekarang'}</button>
+      <p class="dk-note">QRIS, Virtual Account, e-wallet &amp; kartu. Diproses aman oleh DOKU, status lunas otomatis.</p>
+      ${pgPending?`<button class="btn sm block" id="dkCheck" style="margin-top:6px">Cek status pembayaran</button>`:''}
+    </div>
+    <details class="manual"><summary>Bayar manual dengan QRIS &amp; upload bukti</summary>
+    ${d.qris_url ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
+      <div style="text-align:center;margin-bottom:6px"><a class="btn sm" href="${esc(d.qris_url)}" target="_blank" rel="noopener" download>Simpan gambar QRIS</a></div>
+      <ol class="howto">
+        <li>Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, dll).</li>
+        <li>Pindai QRIS di atas (atau simpan gambarnya lalu unggah dari galeri).</li>
+        <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
+        <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
+      </ol>`
+      : `<div class="note">QRIS belum tersedia. Silakan hubungi admin untuk cara pembayaran.</div>`}
+    ${d.payment_info?`<div class="note" style="white-space:pre-wrap"><b>Pembayaran lain:</b>\n${esc(d.payment_info)}</div>`:''}
+    ${proofForm(d)}
+    </details>` : `
     <div style="text-align:center">
       <div class="pay-label">Total yang harus dibayar</div>
       ${d.discount_pct?`<div class="was-total"><s>${rp(d.subtotal_before + (Number(d.shipping_fee)||0))}</s><span class="disc-tag">Hemat ${String(d.discount_pct).replace('.',',')}%</span></div>`:''}
@@ -817,6 +852,16 @@ async function renderInvoice(token, silent){
   if ($('#cpTotal')) $('#cpTotal').onclick = () => copyText(Math.round(d.total), 'Nominal disalin');
   if ($('#cpResi')) $('#cpResi').onclick = () => copyText(d.tracking_no, 'No. resi disalin');
   if ($('#pfBtn')) bindProofForm(d, token);
+  if ($('#dkPay')) $('#dkPay').onclick = async () => {
+    const b = $('#dkPay'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Membuka halaman pembayaran…';
+    try { const r = await api('pub_doku_pay', { token }); if (r.paid) return renderInvoice(token, true); location.href = r.url; }
+    catch(e){ toast(e.message); b.disabled = false; b.textContent = 'Bayar sekarang'; }
+  };
+  if ($('#dkCheck')) $('#dkCheck').onclick = async () => {
+    const b = $('#dkCheck'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Mengecek…';
+    pgPending = true; await renderInvoice(token, true);
+    toast(STATE_LAST_PAY === 'lunas' ? 'Pembayaran diterima ✓' : 'Belum ada pembayaran masuk');
+  };
   // pantau perubahan status otomatis
   if (d.status !== 'batal' && d.status !== 'selesai')
     invTimer = setTimeout(() => { if (new URLSearchParams(location.search).get('inv') === token && !document.hidden && !proofBusy && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#proofBox')) && !($('#pfFile') && $('#pfFile').files.length)) renderInvoice(token, true); else invTimer = setTimeout(()=>renderInvoice(token,true), 30000); }, 30000);
