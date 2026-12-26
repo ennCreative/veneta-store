@@ -240,6 +240,15 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .howto li{margin:4px 0}
 .proof{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
 .doku-box{margin:18px 0 6px}
+.ptabs{display:flex;gap:4px;background:var(--soft,#EFEFE0);border-radius:999px;padding:4px;margin:16px 0 14px}
+.ptabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 12px;font:inherit;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer}
+.ptabs button.on{background:var(--white,#fff);color:var(--ink);box-shadow:0 1px 3px rgba(1,58,113,.15)}
+.banks{display:grid;gap:10px;margin:14px 0 4px}
+.bank{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--white,#fff)}
+.bk-name{font-weight:800;font-size:14px;color:var(--ink)}
+.bk-no{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:4px}
+.bk-no span{font-size:20px;font-weight:800;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.bk-own{color:var(--muted);font-size:13px;margin-top:2px}
 .dk-note{text-align:center;color:var(--muted);font-size:13px;margin:8px 0 0;line-height:1.45}
 details.manual{margin-top:16px;border:1px solid var(--line);border-radius:16px;padding:0 16px}
 details.manual>summary{cursor:pointer;padding:14px 0;font-weight:700;font-size:14px;list-style:none;display:flex;justify-content:space-between;align-items:center}
@@ -670,6 +679,44 @@ async function submitCheckout(){
    ===================================================================== */
 let invTimer = null, freshInv = null, proofBusy = false, pgPending = false, STATE_LAST_PAY = '';
 
+/* ---------- pembayaran manual: QRIS & transfer bank (di luar DOKU) ---------- */
+function manualTitle(d){
+  const q = !!d.qris_url, b = (d.banks||[]).length > 0;
+  return 'Bayar manual: ' + (q && b ? 'QRIS atau transfer bank' : b ? 'transfer bank' : 'QRIS') + ' &amp; upload bukti';
+}
+function manualPay(d, st){
+  const banks = d.banks || [], hasQ = !!d.qris_url, hasB = banks.length > 0;
+  const qris = hasQ ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
+      <div style="text-align:center;margin-bottom:6px"><a class="btn sm" href="${esc(d.qris_url)}" target="_blank" rel="noopener" download>Simpan gambar QRIS</a></div>
+      <ol class="howto">
+        <li>Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, dll).</li>
+        <li>Pindai QRIS di atas (atau simpan gambarnya lalu unggah dari galeri).</li>
+        <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
+        <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
+      </ol>` : '';
+  const bank = hasB ? `<div class="banks">${banks.map(b=>`
+        <div class="bank">
+          <div class="bk-name">${esc(b.bank)}</div>
+          <div class="bk-no"><span>${esc(b.number)}</span><button class="btn sm" data-copy="${esc(b.number.replace(/\D/g,''))}">Salin</button></div>
+          ${b.name?`<div class="bk-own">a.n. ${esc(b.name)}</div>`:''}
+        </div>`).join('')}</div>
+      <ol class="howto">
+        <li>Transfer <b>tepat ${rp(d.total)}</b> ke salah satu rekening di atas.</li>
+        <li>Pastikan nama penerima sesuai sebelum mengirim.</li>
+        <li>Screenshot bukti transfer yang menampilkan nominal, lalu unggah di bawah.</li>
+      </ol>` : '';
+  const tabs = hasQ && hasB ? `<div class="ptabs" role="tablist">
+        <button class="on" data-ptab="qris" role="tab" aria-selected="true">QRIS</button>
+        <button data-ptab="bank" role="tab" aria-selected="false">Transfer bank</button>
+      </div>` : '';
+  const body = hasQ || hasB
+    ? `${tabs}${hasQ?`<div data-ppanel="qris">${qris}</div>`:''}${hasB?`<div data-ppanel="bank" ${hasQ?'hidden':''}>${bank}</div>`:''}`
+    : `<div class="note">Info pembayaran belum tersedia. Silakan hubungi admin.</div>`;
+  return `${body}
+    ${d.payment_info?`<div class="note" style="white-space:pre-wrap"><b>Pembayaran lain:</b>\n${esc(d.payment_info)}</div>`:''}
+    ${proofForm(d)}`;
+}
+
 /* ---------- upload bukti bayar + cek otomatis ---------- */
 function proofForm(d){
   return `<div class="proof" id="proofBox">
@@ -769,35 +816,15 @@ async function renderInvoice(token, silent){
       <p class="dk-note">QRIS, Virtual Account, e-wallet &amp; kartu. Diproses aman oleh DOKU, status lunas otomatis.</p>
       ${pgPending?`<button class="btn sm block" id="dkCheck" style="margin-top:6px">Cek status pembayaran</button>`:''}
     </div>
-    <details class="manual"><summary>Bayar manual dengan QRIS &amp; upload bukti</summary>
-    ${d.qris_url ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
-      <div style="text-align:center;margin-bottom:6px"><a class="btn sm" href="${esc(d.qris_url)}" target="_blank" rel="noopener" download>Simpan gambar QRIS</a></div>
-      <ol class="howto">
-        <li>Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, dll).</li>
-        <li>Pindai QRIS di atas (atau simpan gambarnya lalu unggah dari galeri).</li>
-        <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
-        <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
-      </ol>`
-      : `<div class="note">QRIS belum tersedia. Silakan hubungi admin untuk cara pembayaran.</div>`}
-    ${d.payment_info?`<div class="note" style="white-space:pre-wrap"><b>Pembayaran lain:</b>\n${esc(d.payment_info)}</div>`:''}
-    ${proofForm(d)}
+    <details class="manual"><summary>${manualTitle(d)}</summary>
+    ${manualPay(d, st)}
     </details>` : `
     <div style="text-align:center">
       <div class="pay-label">Total yang harus dibayar</div>
       ${d.discount_pct?`<div class="was-total"><s>${rp(d.subtotal_before + (Number(d.shipping_fee)||0))}</s><span class="disc-tag">Hemat ${String(d.discount_pct).replace('.',',')}%</span></div>`:''}
       <div class="total-big" style="justify-content:center">${rp(d.total)} <button class="btn sm" id="cpTotal">Salin</button></div>
     </div>
-    ${d.qris_url ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
-      <div style="text-align:center;margin-bottom:6px"><a class="btn sm" href="${esc(d.qris_url)}" target="_blank" rel="noopener" download>Simpan gambar QRIS</a></div>
-      <ol class="howto">
-        <li>Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, dll).</li>
-        <li>Pindai QRIS di atas (atau simpan gambarnya lalu unggah dari galeri).</li>
-        <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
-        <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
-      </ol>`
-      : `<div class="note">QRIS belum tersedia. Silakan hubungi admin untuk cara pembayaran.</div>`}
-    ${d.payment_info?`<div class="note" style="white-space:pre-wrap"><b>Pembayaran lain:</b>\n${esc(d.payment_info)}</div>`:''}
-    ${proofForm(d)}`;
+    ${manualPay(d, st)}`;
   if (pay === 'gagal' && d.status !== 'batal' && ready) payBlock = `
     <div class="banner bad" role="alert"><div>Pembayaran gagal diverifikasi.<div style="font-weight:500;margin-top:4px">${esc(d.pay_msg||'Nominal pada bukti tidak sesuai.')}</div></div></div>
     ${d.attempts_left > 0 ? `<div style="margin-top:6px">${payBlock}</div>` :
@@ -850,6 +877,11 @@ async function renderInvoice(token, silent){
   $('#stLink').onclick = e => e.target.select();
   if ($('#shLink')) $('#shLink').onclick = () => navigator.share({ title:`Pesanan ${d.order_no}`, text:`Status pesanan ${d.order_no} di ${st.name}`, url:link }).catch(()=>{});
   if ($('#cpTotal')) $('#cpTotal').onclick = () => copyText(Math.round(d.total), 'Nominal disalin');
+  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, 'No. rekening disalin'));
+  document.querySelectorAll('[data-ptab]').forEach(t => t.onclick = () => {
+    document.querySelectorAll('[data-ptab]').forEach(x => { x.classList.toggle('on', x === t); x.setAttribute('aria-selected', x === t); });
+    document.querySelectorAll('[data-ppanel]').forEach(p => p.hidden = p.dataset.ppanel !== t.dataset.ptab);
+  });
   if ($('#cpResi')) $('#cpResi').onclick = () => copyText(d.tracking_no, 'No. resi disalin');
   if ($('#pfBtn')) bindProofForm(d, token);
   if ($('#dkPay')) $('#dkPay').onclick = async () => {

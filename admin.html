@@ -1734,6 +1734,7 @@ function exportOrdersCSV(useReportRange){
    ===================================================================== */
 function renderStore(){
   const st = S.settings || {}, link = storeUrl();
+  let banks = []; try { banks = JSON.parse(st.bank_accounts || '[]') || []; } catch(e) {}
   const prods = S.products.filter(p=>p.active);
   const shown = prods.filter(p=>p.show_in_store!==false);
   const noPhoto = shown.filter(p=>!p.image_url).length;
@@ -1787,6 +1788,17 @@ function renderStore(){
       </div>
     </div>
     <div class="card pad grid">
+      <b>Transfer bank (manual)</b>
+      <p class="small muted" style="margin:-4px 0 0">Rekening tampil di halaman tagihan sebagai opsi di luar DOKU. Pelanggan transfer, lalu upload bukti; nominal dicek otomatis.</p>
+      <div class="grid" id="bankRows">${[0,1,2].map(i=>{ const b=(banks[i]||{}); return `
+        <div class="grid g3 bank-row">
+          <div><label>Bank / e-wallet ${i+1}</label><input class="bk_bank" value="${esc(b.bank||'')}" placeholder="${['BCA','Mandiri','BRI'][i]}"></div>
+          <div><label>No. rekening</label><input class="bk_no" inputmode="numeric" value="${esc(b.number||'')}" placeholder="1234567890"></div>
+          <div><label>Atas nama</label><input class="bk_name" value="${esc(b.name||'')}" placeholder="Nama pemilik rekening"></div>
+        </div>`; }).join('')}</div>
+      <p class="small muted" style="margin:0">Kosongkan baris yang tidak dipakai.</p>
+    </div>
+    <div class="card pad grid">
       <div class="row" style="justify-content:space-between"><b>Payment gateway DOKU</b><span class="pill ${st.doku_enabled?'pay-lunas':'pay-belum'}">${st.doku_enabled?'Aktif':'Nonaktif'} · ${esc(st.doku_env==='production'?'Production':'Sandbox')}</span></div>
       <p class="small muted" style="margin:-4px 0 0">Pelanggan bisa bayar lewat halaman DOKU (QRIS, Virtual Account, e-wallet, kartu) dan status lunas tercatat otomatis. QRIS manual + upload bukti tetap tersedia sebagai cadangan.</p>
       <label class="switch" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="so_dk" ${st.doku_enabled?'checked':''} style="width:auto"> Aktifkan pembayaran DOKU di halaman tagihan</label>
@@ -1825,6 +1837,7 @@ function renderStore(){
     store_address:$('#so_addr').value.trim()||null, contact_wa:$('#so_cwa').value.trim()||null, store_email:$('#so_mail').value.trim()||null,
     ig_url:$('#so_ig').value.trim()||null, tiktok_url:$('#so_tt').value.trim()||null, shopee_url:$('#so_sp').value.trim()||null, tokopedia_url:$('#so_tp').value.trim()||null,
     doku_enabled:$('#so_dk').checked, doku_client_id:$('#so_dkid').value.trim()||null, doku_env:$('#so_dkenv').value,
+    bank_accounts: JSON.stringify([...document.querySelectorAll('.bank-row')].map(r=>({bank:r.querySelector('.bk_bank').value.trim(), number:r.querySelector('.bk_no').value.trim(), name:r.querySelector('.bk_name').value.trim()})).filter(b=>b.bank&&b.number)),
   });
   const saveSt = async (patch, msg) => {
     busy(true);
