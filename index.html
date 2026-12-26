@@ -244,6 +244,9 @@ label{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:0
 .ptabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 12px;font:inherit;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer}
 .ptabs button.on{background:var(--white,#fff);color:var(--ink);box-shadow:0 1px 3px rgba(1,58,113,.15)}
 .banks{display:grid;gap:10px;margin:14px 0 4px}
+.contact-pay{border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0 4px;background:var(--white,#fff);text-align:center}
+.cp-title{font-weight:800;font-size:16px;color:var(--ink);margin:0 0 6px;line-height:1.35}
+.cp-sub{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.45}
 .bank{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--white,#fff)}
 .bk-name{font-weight:800;font-size:14px;color:var(--ink)}
 .bk-no{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:4px}
@@ -681,11 +684,11 @@ let invTimer = null, freshInv = null, proofBusy = false, pgPending = false, STAT
 
 /* ---------- pembayaran manual: QRIS & transfer bank (di luar DOKU) ---------- */
 function manualTitle(d){
-  const q = !!d.qris_url, b = (d.banks||[]).length > 0;
+  const q = !!d.qris_url, b = !!(d.store && d.store.phone);
   return 'Bayar manual: ' + (q && b ? 'QRIS atau transfer bank' : b ? 'transfer bank' : 'QRIS') + ' &amp; upload bukti';
 }
 function manualPay(d, st){
-  const banks = d.banks || [], hasQ = !!d.qris_url, hasB = banks.length > 0;
+  const hasQ = !!d.qris_url, hasB = !!st.phone;
   const qris = hasQ ? `<div class="qris"><img src="${esc(d.qris_url)}" alt="QRIS ${esc(st.name)}" id="qrisImg"></div>
       <div style="text-align:center;margin-bottom:6px"><a class="btn sm" href="${esc(d.qris_url)}" target="_blank" rel="noopener" download>Simpan gambar QRIS</a></div>
       <ol class="howto">
@@ -694,16 +697,16 @@ function manualPay(d, st){
         <li>Masukkan nominal <b>tepat ${rp(d.total)}</b>, lalu bayar.</li>
         <li>Screenshot halaman bukti transaksi, lalu unggah di bawah.</li>
       </ol>` : '';
-  const bank = hasB ? `<div class="banks">${banks.map(b=>`
-        <div class="bank">
-          <div class="bk-name">${esc(b.bank)}</div>
-          <div class="bk-no"><span>${esc(b.number)}</span><button class="btn sm" data-copy="${esc(b.number.replace(/\D/g,''))}">Salin</button></div>
-          ${b.name?`<div class="bk-own">a.n. ${esc(b.name)}</div>`:''}
-        </div>`).join('')}</div>
+  const waText = `Halo ${st.name}, saya mau bayar pesanan ${d.order_no} sebesar ${rp(d.total)} lewat transfer. Mohon info rekening pembayarannya ya.`;
+  const bank = hasB ? `<div class="contact-pay">
+        <p class="cp-title">Untuk transfer atau pembayaran, silakan hubungi admin</p>
+        <p class="cp-sub">Admin akan mengirimkan info rekening untuk pesanan <b>${esc(d.order_no)}</b> sebesar <b>${rp(d.total)}</b>.</p>
+        <a class="btn wa block" target="_blank" rel="noopener" href="${waLink(st.phone, waText)}">Hubungi admin via WhatsApp</a>
+      </div>
       <ol class="howto">
-        <li>Transfer <b>tepat ${rp(d.total)}</b> ke salah satu rekening di atas.</li>
-        <li>Pastikan nama penerima sesuai sebelum mengirim.</li>
-        <li>Screenshot bukti transfer yang menampilkan nominal, lalu unggah di bawah.</li>
+        <li>Hubungi admin lewat tombol di atas untuk info rekening.</li>
+        <li>Transfer <b>tepat ${rp(d.total)}</b> ke rekening yang diberikan admin.</li>
+        <li>Screenshot bukti transfer, lalu unggah di bawah.</li>
       </ol>` : '';
   const tabs = hasQ && hasB ? `<div class="ptabs" role="tablist">
         <button class="on" data-ptab="qris" role="tab" aria-selected="true">QRIS</button>
