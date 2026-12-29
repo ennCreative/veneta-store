@@ -217,6 +217,8 @@ tbody tr:hover{background:var(--soft)}
   .head .row{width:100%}
   .hide-m{display:none}
 }
+.wa-paste{border:1px dashed var(--line);border-radius:12px;padding:10px 14px;margin-bottom:16px;background:var(--bg,#fafafa)}
+.wa-paste summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -693,6 +695,15 @@ function openOrder(id){
   modal(`
     <div class="mh"><h3>${o?'Edit pesanan '+esc(o.order_no):'Pesanan baru'}</h3><button class="x" data-close>×</button></div>
     <div class="mb">
+      ${o?'':`<details class="wa-paste" id="waPaste"><summary>Isi otomatis dari chat WhatsApp</summary>
+        <p class="small" style="margin:8px 0">Tempel pesan pelanggan yang memakai format pesanan, lalu klik <b>Isi formulir</b>. Periksa lagi hasilnya sebelum menyimpan.</p>
+        <textarea id="waText" placeholder="Tempel chat pesanan di sini" style="min-height:140px"></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn primary sm" id="waFill">Isi formulir</button>
+          <button class="btn sm" id="waTpl">Salin format pesanan untuk pelanggan</button>
+        </div>
+        <div id="waMsg" class="small" style="margin-top:8px"></div>
+      </details>`}
       <div class="grid g3">
         <div><label>No. pesanan</label><input id="f_no" value="${esc(draft.order_no)}"></div>
         <div><label>Tanggal</label><input type="date" id="f_date" value="${esc(draft.order_date)}"></div>
@@ -794,7 +805,74 @@ function openOrder(id){
   $('#f_date').onchange = e => { if (!o) $('#f_no').value = nextOrderNo(e.target.value); };
   $('#saveOrder').onclick = saveOrder;
   if (o) $('#delOrder').onclick = () => deleteOrder(o.id);
+  if (!o){
+    $('#waTpl').onclick = () => copyText(waOrderTemplate());
+    $('#waFill').onclick = () => {
+      const r = parseWaOrder($('#waText').value, activeProducts);
+      if (!r.name && !r.items.length) { $('#waMsg').innerHTML = '<span class="neg">Format tidak dikenali. Pastikan ada baris "Nama:" dan daftar pesanan.</span>'; return; }
+      if (r.name) $('#f_cname').value = r.name;
+      if (r.phone) $('#f_cphone').value = r.phone;
+      if (r.address) $('#f_addr').value = r.address;
+      if (r.courier) $('#f_courier').value = r.courier;
+      $('#f_channel').value = 'WhatsApp';
+      if (r.notes) $('#f_notes').value = r.notes;
+      const c = r.phone && S.customers.find(x => normPhone(x.phone) === r.phone);
+      if (c) { $('#f_cust').value = c.id; draft.customer_id = c.id; $('#saveCustWrap').style.display = 'none'; }
+      if (r.items.length) {
+        draft.order_items = r.items.map(it => it.p
+          ? { product_id:it.p.id, supplier_id:it.p.supplier_id, product_name:it.p.name, qty:it.qty, cost_price:Number(it.p.cost_price), sell_price:Number(it.p.sell_price) }
+          : { ...blankItem(), product_name:it.text, qty:it.qty });
+        drawItems();
+      }
+      const miss = r.items.filter(i => !i.p);
+      $('#waMsg').innerHTML = `✓ ${r.items.length} produk terbaca${c?', pelanggan lama ditemukan':''}.` +
+        (miss.length ? ` <span class="neg">Produk tidak ditemukan di katalog: ${miss.map(i=>esc(i.text)).join(', ')}. Pilih produknya atau isi harga manual.</span>` : '');
+      $('#waPaste').open = !!miss.length; if (!miss.length) toast('Formulir terisi dari chat WhatsApp ✓');
+    };
+  }
   drawItems();
+}
+function waOrderTemplate(){
+  const st = S.settings || {};
+  return [`*Format Pesanan ${st.store_name || 'Toko'}*`, 'Silakan salin, isi, lalu kirim kembali ya 🙏', '',
+    'Nama penerima: ', 'No. HP/WA: ', 'Alamat lengkap: ', '(jalan, no. rumah, kelurahan, kecamatan, kota, kode pos)',
+    `Kurir: ${COURIERS.filter(c=>c!=='Lainnya').slice(0,4).join(' / ')}`, '',
+    'Pesanan:', '- Nama produk x jumlah', '- Nama produk x jumlah', '', 'Catatan: '].join('\n');
+}
+function normPhone(p){ let d = String(p||'').replace(/\D/g,''); if (d.startsWith('62')) d = '0'+d.slice(2); else if (d.startsWith('8')) d = '0'+d; return d; }
+function parseWaOrder(text, products){
+  const tok = s => String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean);
+  const KEYS = [['name',/^(nama(\s+(penerima|pembeli|lengkap))?|penerima)$/],['phone',/^(no\.?\s*)?(hp|wa|telp|telepon|whatsapp)(\s*\/\s*(wa|hp))?$|^nomor(\s+(hp|wa|telepon))?$/],
+    ['address',/^alamat(\s+(lengkap|pengiriman|kirim))?$/],['courier',/^(kurir|ekspedisi|pengiriman)$/],['items',/^(pesanan|order|produk|daftar\s+pesanan)$/],['notes',/^(catatan|keterangan|note)$/]];
+  const r = { name:'', phone:'', address:'', courier:'', notes:'', items:[] }; let cur = null; const buf = {};
+  for (let raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/[*_~]/g,'').trim(); if (!line) continue;
+    const m = line.match(/^([^:]{2,30}):\s*(.*)$/);
+    const key = m && (KEYS.find(([,re]) => re.test(m[1].trim().toLowerCase())) || [])[0];
+    if (key) { cur = key; buf[cur] = buf[cur] || []; if (m[2].trim()) buf[cur].push(m[2].trim()); continue; }
+    if (/^format pesanan|^silakan salin|^\(jalan/i.test(line)) continue;
+    if (cur) (buf[cur] = buf[cur] || []).push(line);
+  }
+  r.name = (buf.name||[]).join(' '); r.phone = normPhone((buf.phone||[]).join(''));
+  r.address = (buf.address||[]).join(', '); r.notes = (buf.notes||[]).join('\n');
+  const kv = tok((buf.courier||[]).join(' ')).join('');
+  const CA = {jnt:'J&T', jt:'J&T', jet:'J&T', pos:'POS Indonesia', gosend:'Gosend/Grab', grab:'Gosend/Grab', gojek:'Gosend/Grab', shopeeexpress:'SPX', spx:'SPX', ninja:'Ninja Xpress', idexpress:'ID Express', ide:'ID Express', lion:'Lion Parcel', anteraja:'AnterAja'};
+  if (kv && !/\//.test((buf.courier||[]).join(''))) r.courier = COURIERS.find(c => { const k = tok(c).join(''); return k && (kv.includes(k) || k.includes(kv)); })
+    || Object.entries(CA).find(([k]) => kv.startsWith(k))?.[1] || '';
+  for (let l of (buf.items||[])) {
+    l = l.replace(/^([-•*]|\d+[.)])\s*/, '').trim();
+    let qty = 1, name = l, mm;
+    if ((mm = l.match(/^(.*?)\s*(?:x|×|\*)\s*(\d+)\s*(pcs|buah|pc)?$/i))) { name = mm[1]; qty = +mm[2]; }
+    else if ((mm = l.match(/^(.*?)\s*\(?(\d+)\s*(pcs|buah|pc)\)?$/i))) { name = mm[1]; qty = +mm[2]; }
+    else if ((mm = l.match(/^(\d+)\s*(?:x|pcs|buah)?\s+(.+)$/i))) { qty = +mm[1]; name = mm[2]; }
+    name = name.replace(/[-–:]+$/,'').trim();
+    if (!name || /^nama produk/i.test(name)) continue;
+    const t = tok(name); let best = null, bs = 0;
+    for (const p of products) { const pt = tok(p.name + ' ' + (p.sku||'')); const hit = t.filter(w => pt.includes(w)).length;
+      const sc = hit / t.length + hit / Math.max(1, tok(p.name).length) * 0.5; if (hit && sc > bs) { bs = sc; best = p; } }
+    r.items.push({ text:name, qty:Math.max(1, qty||1), p: bs >= 0.75 ? best : null });
+  }
+  return r;
 }
 function blankItem(){ return {product_id:null, supplier_id:null, product_name:'', qty:1, cost_price:0, sell_price:0}; }
 
